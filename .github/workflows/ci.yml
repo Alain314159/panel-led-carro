@@ -14,10 +14,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Instalar SDK de Android (API 34)
-        uses: android-actions/setup-android@v3
-      - name: Instalar plataforma y build-tools
-        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+      # El runner ya trae el SDK de Android; solo faltan estos paquetes.
+      - name: Instalar plataforma y build-tools (API 34)
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0"
       - name: Tests JVM (protocolo, mensajes, vista previa)
         run: ./probar.sh
       - name: Simulador del panel (máquina de conexión GATT)

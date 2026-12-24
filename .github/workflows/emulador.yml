@@ -19,10 +19,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Instalar SDK de Android (API 34)
-        uses: android-actions/setup-android@v3
-      - name: Instalar plataforma y build-tools
-        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+      # El runner ya trae el SDK de Android; solo faltan estos paquetes.
+      - name: Instalar plataforma y build-tools (API 34)
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0"
       - name: Compilar APK
         run: ./compilar.sh
       - name: Instalar y ejercitar la app en el emulador
