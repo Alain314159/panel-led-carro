@@ -1,0 +1,112 @@
+# Panel LED Carro
+
+App Android ligera y de código abierto para programar un panel LED flexible
+tipo iPixel Color (los que se anuncian por Bluetooth como `LED_BLE_…` y
+traen control remoto con botones 1-9), sin la app oficial de ~149 MB.
+
+- APK de unos 58 KB. Sin internet, sin cuentas, sin rastreo.
+- Interfaz en español, pensada para teléfonos modestos (Android 8 o más nuevo).
+
+## Qué hace
+
+- Busca paneles por Bluetooth y conecta (servicio `FA01`, escritura `FA02`,
+  notificaciones `FA03`).
+- Detecta el tamaño del panel preguntándoselo; si no responde, se puede
+  elegir a mano (16×64, 16×96, 16×128, 32×128).
+- Envía texto personalizado (con acentos y ñ) con color, efecto
+  (desplazamiento a izquierda/derecha, fijo, parpadeo, respiración, nieve,
+  láser) y velocidad.
+- Brillo, encender/apagar.
+- Guardar el texto en las ranuras 1-9 del panel para llamarlo con los
+  botones del control remoto, con aviso de riesgo (ver abajo), y mostrar
+  una ranura guardada.
+- 9 mensajes editables para carro (DISPONIBLE, OCUPADO, PRECAUCIÓN…),
+  vista previa en píxeles antes de enviar, reloj, arcoíris, espejo para
+  parabrisas, fondo rojo de alerta y botones rápidos de brillo
+  Día/Noche/Apagar.
+- Conexión con reintentos automáticos (hasta 5) si el Bluetooth corta con
+  el error 133, tan típico en MIUI; reconecta sola al último panel.
+
+## Cómo probarla en 1 minuto
+
+1. Instala `PanelLED-Carro-1.2.apk` (Android pedirá permitir instalar apps
+   de esta fuente la primera vez).
+2. Enciende el panel con USB de **5V/2A** (cargador de teléfono o del carro;
+   no el puerto USB de música del carro).
+3. Abre la app, toca **Buscar panel** y acepta el permiso de Bluetooth.
+4. Toca el panel en la lista (el que dice `LED_BLE_…`, marcado con ★).
+5. Escribe un texto corto, por ejemplo `HOLA`, y toca **Enviar texto al panel**.
+
+Si no aparece el panel: acércalo al teléfono, comprueba que esté encendido y
+que ningún otro teléfono ni la app oficial estén conectados a él (el panel
+solo admite una conexión). En Android 11 o más viejo también hay que tener
+activada la Ubicación (GPS) para buscar por Bluetooth.
+
+## Aviso sobre las ranuras 1-9
+
+El proyecto pypixelcolor advierte: guardar contenido en las ranuras con
+datos dañados puede dejar el panel reiniciándose en bucle. Por eso la app
+pide confirmación antes de guardar y recomienda enviar primero **sin**
+guardar, comprobar que el texto sale bien, y solo entonces guardar.
+
+## Protocolo y créditos
+
+El protocolo se implementó a partir de proyectos de código abierto, sin
+inventar paquetes:
+
+- [pypixelcolor](https://github.com/lucagoc/pypixelcolor) (MIT): comandos de
+  texto, brillo, encendido, ranuras, info del dispositivo y ACK.
+- La fuente de puntos se generó con las funciones de pypixelcolor y
+  [GNU Unifont](https://unifont-foundry.com/unifont/) (SIL OFL 1.1), con
+  `herramientas/generar_fuente.py`.
+
+Las pruebas unitarias comparan los paquetes generados byte a byte contra
+vectores producidos ejecutando pypixelcolor en Python:
+
+```bash
+./probar.sh
+```
+
+Ojo: que las pruebas y la compilación estén en verde **no prueba** que
+funcione en el panel real; eso solo se sabe probándolo con el panel delante.
+
+## Pruebas automáticas (GitHub Actions)
+
+En cada push y pull request corren dos workflows:
+
+- **CI** (`.github/workflows/ci.yml`): tests JVM (`./probar.sh`), simulador
+  del panel (`auditoria-133/simulador/probar-simulador.sh`, 20 escenarios
+  de la máquina de conexión GATT, incluido recuperarse sola de un 133) y
+  compilación del APK.
+- **Emulador Android** (`.github/workflows/emulador.yml`): instala la app
+  en un emulador API 34, la abre, concede los permisos Bluetooth, captura
+  la pantalla inicial y tras tocar «Buscar panel», y falla si la app se
+  cae. Las capturas quedan como artefacto de la corrida.
+
+El emulador y el CI **no prueban el panel real ni el Bluetooth de MIUI**:
+no hay panel por radio ni el teléfono de verdad. Solo prueban que el
+código compila, el protocolo genera los paquetes correctos, la lógica de
+conexión se recupera de los fallos modelados y la interfaz abre sin caerse.
+
+El APK que sube el CI va firmado con una clave efímera generada en la
+corrida: **no se puede instalar encima** del APK firmado localmente. El
+instalable encima es siempre el firmado en local con `clave-firma.jks`,
+que nunca se sube a este repositorio.
+
+## Compilar
+
+Sin Gradle ni dependencias descargadas: solo `javac`, `d8`, `aapt2`,
+`zipalign` y `apksigner` del SDK de Android local.
+
+```bash
+export ANDROID_HOME=/ruta/al/sdk-de-android
+./compilar.sh   # deja build/PanelLED-Carro-1.2.apk
+./probar.sh     # tests JVM (descarga JUnit si no está a mano)
+```
+
+La clave de firma `clave-firma.jks` se genera en local la primera vez y no
+debe subirse a ningún repositorio público.
+
+## Licencia
+
+MIT. Ver `LICENSE`.

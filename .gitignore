@@ -1,0 +1,10 @@
+build/
+**/build/
+clave-firma.jks
+*.jks
+*.keystore
+*.apk
+referencias/
+auditoria-133/*.md
+capturas-emulador/
+capturas/
