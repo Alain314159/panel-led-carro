@@ -130,6 +130,10 @@ tocar capturas/03-pestana-guardados.xml desc "Pestaña Crear" "Crear"
 capturar 04-pestana-crear
 verificar capturas/04-pestana-crear.xml "GIF + texto"
 verificar capturas/04-pestana-crear.xml "Taxi libre"
+tocar capturas/04-pestana-crear.xml desc "Plantilla Taxi libre" "Plantilla Taxi libre"
+sleep 1
+capturar 04a-plantilla-taxi
+comprobar_viva "plantilla GIF + texto"
 
 # Deslizar hasta que aparezca un texto (el editor es largo).
 buscar_deslizando() {
