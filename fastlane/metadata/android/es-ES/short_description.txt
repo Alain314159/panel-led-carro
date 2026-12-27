@@ -1,0 +1,1 @@
+Programa tu panel LED iPixel por Bluetooth: texto, GIF, dibujos y bucles

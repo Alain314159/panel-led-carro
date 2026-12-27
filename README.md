@@ -1,8 +1,35 @@
 # Panel LED Carro
 
+[![Última versión](https://img.shields.io/github/v/release/Alain314159/panel-led-carro)](https://github.com/Alain314159/panel-led-carro/releases/latest)
+[![Licencia MIT](https://img.shields.io/github/license/Alain314159/panel-led-carro)](LICENSE)
+[![CI](https://github.com/Alain314159/panel-led-carro/actions/workflows/ci.yml/badge.svg)](https://github.com/Alain314159/panel-led-carro/actions/workflows/ci.yml)
+
 App Android ligera y de código abierto para programar un panel LED flexible
 tipo iPixel Color (los que se anuncian por Bluetooth como `LED_BLE_…` y
 traen control remoto con botones 1-9), sin la app oficial de ~149 MB.
+
+## Descargar / Download
+
+- **APK directo (GitHub Releases):**
+  [PanelLED-Carro-1.4.apk](https://github.com/Alain314159/panel-led-carro/releases/download/v1.4/PanelLED-Carro-1.4.apk)
+  (150.228 bytes, firmado por zorvanx).
+  SHA-256: `81bdda9a2a3c5534609b6a1f95f9d969ab78f218d83b09bb9142d6158f9a5c81`
+  Todas las versiones: https://github.com/Alain314159/panel-led-carro/releases
+- **Obtainium** (actualizaciones automáticas desde GitHub):
+  [añadir con un toque](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22zorvanx.panelled%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FAlain314159%2Fpanel-led-carro%22%2C%22author%22%3A%22zorvanx%22%2C%22name%22%3A%22Panel%20LED%20Carro%22%2C%22preferredApkIndex%22%3A0%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3A%20false%2C%20%5C%22fallbackToOlderReleases%5C%22%3A%20true%2C%20%5C%22apkFilterRegEx%5C%22%3A%20%5C%22PanelLED-Carro-.%2Aapk%5C%22%7D%22%7D),
+  o en Obtainium toca «Añadir app» y pega
+  `https://github.com/Alain314159/panel-led-carro`
+  (configuración lista en [`obtainium.json`](obtainium.json)).
+
+> English: download the APK from GitHub Releases above, or add this
+> repository to Obtainium for automatic updates. The app interface is
+> currently in Spanish.
+
+Ojo con las firmas: el APK de GitHub/Obtainium va firmado con la clave
+del desarrollador. Si en el futuro instalas desde una tienda que compila
+desde el código (p. ej. F-Droid), esa copia irá firmada con la clave de
+la tienda y no se podrá instalar encima de esta sin desinstalar antes
+(y al revés).
 
 - APK de unos 150 KB. Sin internet, sin cuentas, sin rastreo.
 - Diseño oscuro tipo tablero de carro (1.3): tarjetas, pestañas

@@ -1,0 +1,15 @@
+Panel LED Carro programa los paneles LED flexibles tipo iPixel Color (los que se anuncian por Bluetooth como LED_BLE_… y traen control remoto con botones 1-9) sin la app oficial de ~149 MB. La app ocupa unos 150 KB, no usa internet, no pide cuentas y no rastrea.
+
+Qué puedes hacer:
+• Enviar texto con acentos y ñ, con color, efecto (desplazamiento, fijo, parpadeo, respiración, nieve, láser) y velocidad, con vista previa en píxeles tal como saldrá en el panel.
+• GIF + texto: una animación a un lado y tu texto al otro, como los contenidos de fábrica. Biblioteca de 20 animaciones y 20 plantillas para carro (TAXI LIBRE, DISPONIBLE, PRECAUCIÓN…), o tu propio GIF o imagen.
+• Lista en bucle mezclada: rota mensajes, animaciones, GIF + texto, imágenes y dibujos, uno tras otro.
+• Imagen y GIF propios, recortados y reducidos al tamaño del panel.
+• Dibujar en una rejilla táctil del tamaño del panel.
+• 9 mensajes editables para carro, reloj, arcoíris, espejo para parabrisas, fondo rojo de alerta y brillo Día/Noche/Apagar.
+• Guardar contenido en las ranuras 1-9 del panel para llamarlo con el control remoto (con confirmación y aviso de riesgo).
+• Exportar e importar tus mensajes y tu lista como texto, sin nube.
+
+Detecta el tamaño del panel (16×64, 16×96, 16×128, 32×128) o se elige a mano, reconecta sola si el Bluetooth corta y funciona en Android 8 o más nuevo. Solo pide permiso de Bluetooth (en Android 11 o más viejo, también ubicación, porque ese Android lo exige para buscar por Bluetooth).
+
+Código abierto (MIT), firmado zorvanx. Protocolo implementado a partir de pypixelcolor (MIT) y fuente derivada de GNU Unifont (SIL OFL 1.1).

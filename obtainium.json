@@ -1,0 +1,8 @@
+{
+  "id": "zorvanx.panelled",
+  "url": "https://github.com/Alain314159/panel-led-carro",
+  "author": "zorvanx",
+  "name": "Panel LED Carro",
+  "preferredApkIndex": 0,
+  "additionalSettings": "{\"includePrereleases\": false, \"fallbackToOlderReleases\": true, \"apkFilterRegEx\": \"PanelLED-Carro-.*apk\"}"
+}

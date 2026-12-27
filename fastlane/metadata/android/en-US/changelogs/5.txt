@@ -1,0 +1,1 @@
+GIF + text side by side, like the panel's built-in content: a library of 20 car animations and 20 templates, or your own GIF/image, with an animated preview. Mixed loop list (messages, animations, GIF + text, images and drawings). Exportable backup of your messages and list. GIFs of any size resized frame by frame.

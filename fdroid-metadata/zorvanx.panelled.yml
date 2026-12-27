@@ -1,0 +1,34 @@
+# Metadata preparada para el merge request a fdroiddata (F-Droid).
+# La política de inclusión de F-Droid pide 6 meses de desarrollo público
+# (repo creado el 2026-12-24) salvo prueba de usuarios: presentar hacia
+# el 2027-06-24, actualizando versionName/versionCode/commit a la versión
+# de entonces y corriendo antes fdroid lint + pipelines del fork en verde.
+# Declarar en el MR la asistencia de IA en el desarrollo (F-Droid no la
+# prohíbe) y el permiso de ubicación solo hasta API 30 para escaneo BLE.
+Categories:
+  - Connectivity
+License: MIT
+AuthorName: zorvanx
+SourceCode: https://github.com/Alain314159/panel-led-carro
+IssueTracker: https://github.com/Alain314159/panel-led-carro/issues
+Changelog: https://github.com/Alain314159/panel-led-carro/releases
+
+AutoName: Panel LED Carro
+
+RepoType: git
+Repo: https://github.com/Alain314159/panel-led-carro.git
+Binaries: https://github.com/Alain314159/panel-led-carro/releases/download/v%v/PanelLED-Carro-%v.apk
+
+Builds:
+  - versionName: '1.4'
+    versionCode: 5
+    commit: v1.4
+    build: ANDROID_HOME=$$SDK$$ SIN_FIRMAR=1 ./compilar.sh
+    output: build/PanelLED-Carro-sin-firmar.apk
+
+AllowedAPKSigningKeys: b2896a6e09957623081435717ccdcb01b79d73cc10bba6fcc0d98725be1824a0
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: '1.4'
+CurrentVersionCode: 5

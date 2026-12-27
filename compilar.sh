@@ -51,6 +51,15 @@ echo "== Metiendo el DEX en el APK =="
 echo "== Alineando y firmando =="
 "$HERRAMIENTAS/zipalign" -f 4 build/panel-sin-firmar.apk build/panel-alineado.apk
 
+# SIN_FIRMAR=1: deja el APK alineado sin firmar (p. ej. para F-Droid, que
+# compila desde el código y firma con su propia clave).
+if [ "${SIN_FIRMAR:-}" = "1" ]; then
+  cp build/panel-alineado.apk build/PanelLED-Carro-sin-firmar.apk
+  ls -l build/PanelLED-Carro-sin-firmar.apk
+  echo "APK sin firmar listo: build/PanelLED-Carro-sin-firmar.apk"
+  exit 0
+fi
+
 CLAVE="clave-firma.jks"
 if [ ! -f "$CLAVE" ]; then
   echo "Generando clave de firma local (no subir a ningún repo)"
