@@ -90,7 +90,23 @@ verificar() {
   echo "OK: aparece «$2»"
 }
 
-capturar 01-pestana-mensaje
+# El lanzador del emulador a veces salta con un ANR ajeno a la app:
+# tocar «Wait» y reintentar hasta ver el título.
+for intento in 1 2 3 4; do
+  capturar 01-pestana-mensaje
+  if python3 .github/scripts/ui.py capturas/01-pestana-mensaje.xml \
+      contiene "Panel LED Carro"; then
+    break
+  fi
+  if coord=$(python3 .github/scripts/ui.py capturas/01-pestana-mensaje.xml \
+      texto "Wait"); then
+    echo "Diálogo del sistema en el emulador: tocando «Wait»"
+    adb shell input tap $coord
+    sleep 3
+  else
+    sleep 3
+  fi
+done
 verificar capturas/01-pestana-mensaje.xml "Panel LED Carro"
 verificar capturas/01-pestana-mensaje.xml "Buscar panel"
 verificar capturas/01-pestana-mensaje.xml "Tu panel"
