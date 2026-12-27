@@ -93,7 +93,7 @@ verificar() {
 capturar 01-pestana-mensaje
 verificar capturas/01-pestana-mensaje.xml "Panel LED Carro"
 verificar capturas/01-pestana-mensaje.xml "Buscar panel"
-verificar capturas/01-pestana-mensaje.xml "Enviar texto al panel"
+verificar capturas/01-pestana-mensaje.xml "Tu panel"
 comprobar_viva "inicio"
 
 tocar capturas/01-pestana-mensaje.xml desc \
@@ -105,13 +105,13 @@ comprobar_viva "buscar panel"
 tocar capturas/02-tras-buscar.xml desc "Pestaña Guardados" "Guardados"
 capturar 03-pestana-guardados
 verificar capturas/03-pestana-guardados.xml "Lista en bucle"
-verificar capturas/03-pestana-guardados.xml "Mensajes guardados"
+verificar capturas/03-pestana-guardados.xml "Iniciar lista"
 comprobar_viva "pestaña Guardados"
 
 tocar capturas/03-pestana-guardados.xml desc "Pestaña Crear" "Crear"
 capturar 04-pestana-crear
 verificar capturas/04-pestana-crear.xml "Imagen o GIF"
-verificar capturas/04-pestana-crear.xml "Dibujar"
+verificar capturas/04-pestana-crear.xml "Elegir imagen o GIF"
 adb shell input swipe 540 1800 540 700 300
 sleep 1
 capturar 05-crear-dibujo
@@ -129,7 +129,7 @@ comprobar_viva "pestaña Crear"
 volcar_ui 06b-antes-ajustes
 tocar capturas/06b-antes-ajustes.xml desc "Pestaña Ajustes" "Ajustes"
 capturar 07-pestana-ajustes
-verificar capturas/07-pestana-ajustes.xml "Tamaño del panel"
+verificar capturas/07-pestana-ajustes.xml "Paneles encontrados"
 verificar capturas/07-pestana-ajustes.xml "Olvidar panel guardado"
 comprobar_viva "pestaña Ajustes"
 
