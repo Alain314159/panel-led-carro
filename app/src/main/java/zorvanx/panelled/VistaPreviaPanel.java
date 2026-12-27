@@ -83,10 +83,12 @@ final class VistaPreviaPanel extends View {
         this.altoPanel = altoPanel;
         this.fotogramasAnimacion = fotogramas;
         this.retardosAnimacionCs = retardosCs;
-        this.indiceFotograma = 0;
+        // Empezar con el texto ya visible, no entrando desde fuera.
+        this.indiceFotograma = (fotogramas != null && !fotogramas.isEmpty())
+                ? fotogramas.size() / 3 : 0;
         this.pausada = false;
         this.pixelesImagen = (fotogramas != null && !fotogramas.isEmpty())
-                ? fotogramas.get(0) : null;
+                ? fotogramas.get(this.indiceFotograma) : null;
         temporizador.removeCallbacks(paso);
         if (cambiaTamano) {
             requestLayout();

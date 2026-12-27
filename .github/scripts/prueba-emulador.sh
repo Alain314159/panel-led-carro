@@ -129,18 +129,27 @@ comprobar_viva "pestaña Guardados"
 tocar capturas/03-pestana-guardados.xml desc "Pestaña Crear" "Crear"
 capturar 04-pestana-crear
 verificar capturas/04-pestana-crear.xml "GIF + texto"
-verificar capturas/04-pestana-crear.xml "Plantillas listas"
-adb shell input swipe 540 1800 540 700 300
-sleep 1
-capturar 04b-crear-gif-texto
-verificar capturas/04b-crear-gif-texto.xml "Enviar GIF + texto al panel"
-adb shell input swipe 540 1800 540 700 300
-sleep 1
-capturar 04c-crear-imagen
-verificar capturas/04c-crear-imagen.xml "Imagen o GIF"
-adb shell input swipe 540 1800 540 700 300
-sleep 1
-capturar 05-crear-dibujo
+verificar capturas/04-pestana-crear.xml "Taxi libre"
+
+# Deslizar hasta que aparezca un texto (el editor es largo).
+buscar_deslizando() {
+  local nombre="$1" texto="$2" intento
+  for intento in 1 2 3 4 5 6 7 8; do
+    adb shell input swipe 540 1800 540 700 300
+    sleep 1
+    capturar "$nombre"
+    if python3 .github/scripts/ui.py "capturas/$nombre.xml" \
+        contiene "$texto" >/dev/null 2>&1; then
+      echo "OK: aparece «$texto» tras deslizar"
+      return 0
+    fi
+  done
+  echo "ERROR: no aparece «$texto» deslizando en Crear"
+  exit 1
+}
+buscar_deslizando 04b-crear-gif-texto "Enviar GIF + texto al panel"
+buscar_deslizando 04c-crear-imagen "Imagen o GIF"
+buscar_deslizando 05-crear-dibujo "Dibujar"
 if coord=$(python3 .github/scripts/ui.py capturas/05-crear-dibujo.xml desc \
     "Rejilla para dibujar en el panel LED"); then
   echo "Tocando la rejilla de dibujo en $coord"

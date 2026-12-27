@@ -585,7 +585,7 @@ public class MainActivity extends Activity {
         filaTitulo.addView(titulo, new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         TextView version = new TextView(this);
-        version.setText("1.3");
+        version.setText("1.4");
         version.setTextSize(12);
         version.setTextColor(COLOR_SUAVE);
         version.setBackground(fondoBorde(COLOR_TARJETA_2, 999, COLOR_BORDE));
