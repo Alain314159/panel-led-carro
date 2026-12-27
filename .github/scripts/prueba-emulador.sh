@@ -92,15 +92,17 @@ verificar() {
 
 # El lanzador del emulador a veces salta con un ANR ajeno a la app:
 # tocar «Wait» y reintentar hasta ver el título.
-for intento in 1 2 3 4; do
+for intento in 1 2 3 4 5 6; do
   capturar 01-pestana-mensaje
   if python3 .github/scripts/ui.py capturas/01-pestana-mensaje.xml \
       contiene "Panel LED Carro"; then
     break
   fi
   if coord=$(python3 .github/scripts/ui.py capturas/01-pestana-mensaje.xml \
+      texto "Close app") \
+      || coord=$(python3 .github/scripts/ui.py capturas/01-pestana-mensaje.xml \
       texto "Wait"); then
-    echo "Diálogo del sistema en el emulador: tocando «Wait»"
+    echo "Diálogo del sistema en el emulador: cerrándolo"
     adb shell input tap $coord
     sleep 3
   else
