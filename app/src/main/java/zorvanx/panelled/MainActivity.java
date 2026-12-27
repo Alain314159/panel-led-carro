@@ -20,7 +20,13 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.Matrix;
+import android.graphics.drawable.GradientDrawable;
+import android.media.ExifInterface;
+import android.net.Uri;
 import android.location.LocationManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -32,19 +38,20 @@ import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.View;
-import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
-import android.widget.CheckBox;
+
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
-import android.widget.Spinner;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -139,15 +146,69 @@ public class MainActivity extends Activity {
     private EditText campoTexto;
     private VistaPreviaPanel vistaPrevia;
     private TextView notaVistaPrevia;
-    private Spinner selectorColor;
-    private Spinner selectorEfecto;
-    private Spinner selectorTamano;
-    private Spinner selectorRanura;
-    private Spinner selectorMostrar;
-    private Spinner selectorReloj;
-    private CheckBox casillaEspejo;
-    private CheckBox casillaFondo;
-    private CheckBox casillaFecha;
+    private int indiceColor = 0;
+    private int indiceEfecto = 0;
+    private int indiceTamano = 0;
+    private int ranuraEnviar = 0;
+    private int ranuraCrear = 0;
+    private int indiceMostrar = 0;
+    private int indiceReloj = 0;
+    private int seccionActual = 0;
+    private boolean restaurando = false;
+    private LinearLayout[] secciones;
+    private ScrollView[] desplazamientos;
+    private Button[] botonesPestana;
+    private Button[] chipsColor;
+    private Button[] chipsEfecto;
+    private Button[] chipsRanura;
+    private Button[] chipsRanuraCrear;
+    private Button[] chipsMostrar;
+    private Button[] chipsTamano;
+    private Button[] chipsReloj;
+    private Button[] chipsColorDibujo;
+    private final Button[] botonesEnLista = new Button[Mensajes.TOTAL];
+    private Switch casillaEspejo;
+    private Switch casillaFondo;
+    private Switch casillaFecha;
+    private Switch casillaOrientacion;
+    private Switch casillaEnviarAlConectar;
+    private Button botonDia;
+    private Button botonNoche;
+    private Button botonOlvidar;
+    private SeekBar barraDia;
+    private SeekBar barraNoche;
+    private TextView etiquetaDia;
+    private TextView etiquetaNoche;
+    private int brilloDia = 85;
+    private int brilloNoche = 15;
+    // Lista en bucle
+    private ListaReproduccion lista = new ListaReproduccion();
+    private TextView etiquetaLista;
+    private TextView etiquetaSegundosLista;
+    private SeekBar barraSegundosLista;
+    private Button botonListaIniciar;
+    private Button botonListaPausar;
+    private Button botonListaParar;
+    private Runnable temporizadorLista;
+    private volatile int generacionLista = 0;
+    // Crear: imagen y dibujo
+    private VistaPreviaPanel vistaPreviaCrear;
+    private TextView notaCrear;
+    private VistaDibujo vistaDibujo;
+    private Dibujo dibujo = new Dibujo(64, 16);
+    private Button botonLapiz;
+    private Button botonBorrador;
+    private Button botonCubo;
+    private Button botonEnviarImagen;
+    private Button botonEnviarDibujo;
+    private int[] imagenPixeles;
+    private int imagenAncho;
+    private int imagenAlto;
+    private String ultimoContenidoProbado = "";
+    private byte[] gifBytes;
+    private int gifAncho;
+    private int gifAlto;
+    private static final int CODIGO_IMAGEN = 2;
     private SeekBar barraVelocidad;
     private TextView etiquetaVelocidad;
     private SeekBar barraBrillo;
@@ -179,6 +240,14 @@ public class MainActivity extends Activity {
         };
         BluetoothManager gestor = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
         adaptador = (gestor != null) ? gestor.getAdapter() : null;
+        getWindow().setStatusBarColor(COLOR_FONDO);
+        getWindow().setNavigationBarColor(Color.rgb(16, 21, 29));
+        lista = ListaReproduccion.desdeTexto(
+                preferencias.getString("lista_orden", ""),
+                preferencias.getInt("lista_segundos", ListaReproduccion.SEGUNDOS_DEFECTO));
+        dibujo = Dibujo.desdeTexto(preferencias.getString("dibujo_guardado", null), 64, 16);
+        brilloDia = acotar(preferencias.getInt("brillo_dia", 85), 100);
+        brilloNoche = acotar(preferencias.getInt("brillo_noche", 15), 100);
         construirInterfaz();
         restaurarPreferencias();
         refrescarMensajes();
@@ -205,6 +274,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         pararTodo = true;
+        generacionLista++;
+        if (temporizadorLista != null) {
+            principal.removeCallbacks(temporizadorLista);
+        }
         generacion++;
         generacionEscaneo++;
         cancelarTemporizadores();
@@ -222,45 +295,223 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
-    // ---------- Interfaz ----------
+    // ---------- Interfaz (1.3: tema oscuro tipo tablero) ----------
+
+    private static final int COLOR_FONDO = Color.rgb(11, 14, 19);
+    private static final int COLOR_TARJETA = Color.rgb(23, 30, 41);
+    private static final int COLOR_TARJETA_2 = Color.rgb(31, 40, 54);
+    private static final int COLOR_BORDE = Color.rgb(43, 54, 72);
+    private static final int COLOR_TEXTO = Color.rgb(242, 245, 249);
+    private static final int COLOR_SUAVE = Color.rgb(169, 182, 198);
+    private static final int COLOR_ACENTO = Color.rgb(255, 176, 32);
+    private static final int COLOR_ACENTO_2 = Color.rgb(34, 211, 238);
+    private static final int COLOR_OK = Color.rgb(52, 211, 153);
+    private static final int COLOR_AVISO = Color.rgb(251, 191, 36);
 
     private int dp(int valor) {
         return Math.round(valor * getResources().getDisplayMetrics().density);
     }
 
+    private GradientDrawable fondo(int color, int radioDp) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(radioDp));
+        return d;
+    }
+
+    private GradientDrawable fondoBorde(int color, int radioDp, int borde) {
+        GradientDrawable d = fondo(color, radioDp);
+        d.setStroke(Math.max(1, dp(1)), borde);
+        return d;
+    }
+
+    private void ponerIcono(Button boton, int recurso, int color) {
+        try {
+            android.graphics.drawable.Drawable icono = getDrawable(recurso);
+            if (icono != null) {
+                icono = icono.mutate();
+                icono.setTint(color);
+                int lado = dp(22);
+                icono.setBounds(0, 0, lado, lado);
+                boton.setCompoundDrawables(icono, null, null, null);
+                boton.setCompoundDrawablePadding(dp(8));
+            }
+        } catch (Exception ignorado) {
+            // Sin icono se sigue con texto.
+        }
+    }
+
     private TextView etiqueta(String texto) {
         TextView t = new TextView(this);
         t.setText(texto);
-        t.setTextSize(15);
-        t.setTextColor(Color.rgb(33, 33, 33));
-        t.setPadding(0, dp(14), 0, dp(4));
+        t.setTextSize(13);
+        t.setTextColor(COLOR_SUAVE);
+        t.setAllCaps(true);
+        t.setLetterSpacing(0.08f);
+        t.setPadding(0, dp(14), 0, dp(6));
         return t;
     }
 
-    private Spinner selector(String[] opciones) {
-        Spinner s = new Spinner(this);
-        ArrayAdapter<String> a = new ArrayAdapter<>(
-                this, android.R.layout.simple_spinner_dropdown_item, opciones);
-        s.setAdapter(a);
-        s.setMinimumHeight(dp(52));
-        return s;
+    private TextView nota(String texto) {
+        TextView t = new TextView(this);
+        t.setText(texto);
+        t.setTextSize(12.5f);
+        t.setTextColor(COLOR_SUAVE);
+        t.setPadding(0, dp(4), 0, 0);
+        return t;
     }
 
-    private Button boton(String texto) {
+    private TextView tituloTarjeta(String texto, int icono) {
+        TextView t = new TextView(this);
+        t.setText(texto);
+        t.setTextSize(16);
+        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        t.setTextColor(COLOR_TEXTO);
+        try {
+            android.graphics.drawable.Drawable d = getDrawable(icono);
+            if (d != null) {
+                d = d.mutate();
+                d.setTint(COLOR_ACENTO);
+                d.setBounds(0, 0, dp(20), dp(20));
+                t.setCompoundDrawables(d, null, null, null);
+                t.setCompoundDrawablePadding(dp(8));
+            }
+        } catch (Exception ignorado) {
+            // Solo texto.
+        }
+        t.setPadding(0, 0, 0, dp(4));
+        return t;
+    }
+
+    private LinearLayout tarjeta() {
+        LinearLayout tarjeta = new LinearLayout(this);
+        tarjeta.setOrientation(LinearLayout.VERTICAL);
+        tarjeta.setBackground(fondoBorde(COLOR_TARJETA, 20, COLOR_BORDE));
+        tarjeta.setPadding(dp(16), dp(14), dp(16), dp(16));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.topMargin = dp(12);
+        tarjeta.setLayoutParams(params);
+        return tarjeta;
+    }
+
+    private Button botonBase(String texto, int icono) {
         Button b = new Button(this);
         b.setText(texto);
         b.setAllCaps(false);
-        b.setTextSize(16);
-        b.setMinHeight(dp(56));
+        b.setTextSize(15.5f);
+        b.setMinHeight(dp(54));
+        b.setStateListAnimator(null);
+        if (icono != 0) {
+            ponerIcono(b, icono, COLOR_TEXTO);
+        }
         return b;
     }
 
-    private LinearLayout fila(Button... botones) {
+    private Button botonPrimario(String texto, int icono) {
+        Button b = botonBase(texto, icono);
+        b.setBackground(fondo(COLOR_ACENTO, 16));
+        b.setTextColor(Color.rgb(26, 18, 0));
+        if (icono != 0) {
+            ponerIcono(b, icono, Color.rgb(26, 18, 0));
+        }
+        b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        return b;
+    }
+
+    private Button botonSecundario(String texto, int icono) {
+        Button b = botonBase(texto, icono);
+        b.setBackground(fondoBorde(COLOR_TARJETA_2, 16, COLOR_BORDE));
+        b.setTextColor(COLOR_TEXTO);
+        return b;
+    }
+
+    private Button botonPeligro(String texto, int icono) {
+        Button b = botonBase(texto, icono);
+        b.setBackground(fondoBorde(Color.rgb(52, 22, 32), 16,
+                Color.rgb(120, 40, 58)));
+        b.setTextColor(Color.rgb(255, 170, 180));
+        return b;
+    }
+
+    /** Chip seleccionable (color, efecto, tamaño, ranura…). */
+    private Button chip(String texto) {
+        Button b = new Button(this);
+        b.setText(texto);
+        b.setAllCaps(false);
+        b.setTextSize(14);
+        b.setMinHeight(dp(46));
+        b.setMinWidth(0);
+        b.setPadding(dp(14), dp(6), dp(14), dp(6));
+        b.setStateListAnimator(null);
+        pintarChip(b, false);
+        return b;
+    }
+
+    private void pintarChip(Button b, boolean elegido) {
+        if (elegido) {
+            b.setBackground(fondoBorde(Color.rgb(43, 33, 8), 999, COLOR_ACENTO));
+            b.setTextColor(Color.rgb(255, 176, 32));
+            b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        } else {
+            b.setBackground(fondoBorde(COLOR_TARJETA_2, 999, COLOR_BORDE));
+            b.setTextColor(COLOR_TEXTO);
+            b.setTypeface(android.graphics.Typeface.DEFAULT);
+        }
+    }
+
+    private LinearLayout filaChips(Button[] chips) {
+        // Filas de chips que se reparten en varias líneas a mano (sin librerías):
+        // se agrupan de 3 en 3, suficiente para los textos cortos de la app.
+        LinearLayout contenedor = new LinearLayout(this);
+        contenedor.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout filaActual = null;
+        for (int i = 0; i < chips.length; i++) {
+            if (i % 3 == 0) {
+                filaActual = new LinearLayout(this);
+                filaActual.setOrientation(LinearLayout.HORIZONTAL);
+                contenedor.addView(filaActual);
+            }
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1);
+            params.setMargins(dp(3), dp(3), dp(3), dp(3));
+            filaActual.addView(chips[i], params);
+        }
+        return contenedor;
+    }
+
+    private Switch interruptor(String texto) {
+        Switch s = new Switch(this);
+        s.setText(texto);
+        s.setTextSize(15);
+        s.setTextColor(COLOR_TEXTO);
+        s.setMinHeight(dp(52));
+        s.setPadding(0, dp(4), 0, dp(4));
+        s.setThumbTintList(android.content.res.ColorStateList.valueOf(COLOR_ACENTO));
+        s.setTrackTintList(android.content.res.ColorStateList.valueOf(COLOR_BORDE));
+        return s;
+    }
+
+    private SeekBar barra() {
+        SeekBar b = new SeekBar(this);
+        b.setMax(100);
+        b.setMinimumHeight(dp(48));
+        b.setProgressTintList(android.content.res.ColorStateList.valueOf(COLOR_ACENTO));
+        b.setThumbTintList(android.content.res.ColorStateList.valueOf(COLOR_ACENTO));
+        b.setProgressBackgroundTintList(
+                android.content.res.ColorStateList.valueOf(COLOR_BORDE));
+        return b;
+    }
+
+    private LinearLayout fila(View... vistas) {
         LinearLayout fila = new LinearLayout(this);
         fila.setOrientation(LinearLayout.HORIZONTAL);
-        for (Button b : botones) {
-            fila.addView(b, new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        for (View v : vistas) {
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1);
+            params.setMargins(dp(3), dp(3), dp(3), dp(3));
+            fila.addView(v, params);
         }
         return fila;
     }
@@ -268,96 +519,219 @@ public class MainActivity extends Activity {
     private void construirInterfaz() {
         LinearLayout raiz = new LinearLayout(this);
         raiz.setOrientation(LinearLayout.VERTICAL);
-        raiz.setPadding(dp(16), dp(12), dp(16), dp(24));
+        raiz.setBackgroundColor(COLOR_FONDO);
 
+        // ----- Cabecera fija: título, estado de conexión y buscar -----
+        LinearLayout cabecera = new LinearLayout(this);
+        cabecera.setOrientation(LinearLayout.VERTICAL);
+        cabecera.setPadding(dp(16), dp(14), dp(16), dp(4));
+
+        LinearLayout filaTitulo = new LinearLayout(this);
+        filaTitulo.setOrientation(LinearLayout.HORIZONTAL);
+        filaTitulo.setGravity(android.view.Gravity.CENTER_VERTICAL);
         TextView titulo = new TextView(this);
         titulo.setText("Panel LED Carro");
-        titulo.setTextSize(24);
-        titulo.setTextColor(Color.rgb(13, 71, 161));
-        raiz.addView(titulo);
-
-        TextView subtitulo = new TextView(this);
-        subtitulo.setText("Texto para tu panel LED por Bluetooth. Sin internet.");
-        subtitulo.setTextSize(14);
-        subtitulo.setTextColor(Color.DKGRAY);
-        raiz.addView(subtitulo);
+        titulo.setTextSize(22);
+        titulo.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        titulo.setTextColor(COLOR_TEXTO);
+        filaTitulo.addView(titulo, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        TextView version = new TextView(this);
+        version.setText("1.3");
+        version.setTextSize(12);
+        version.setTextColor(COLOR_SUAVE);
+        version.setBackground(fondoBorde(COLOR_TARJETA_2, 999, COLOR_BORDE));
+        version.setPadding(dp(10), dp(3), dp(10), dp(3));
+        filaTitulo.addView(version);
+        cabecera.addView(filaTitulo);
 
         indicador = new TextView(this);
-        indicador.setTextSize(15);
-        indicador.setPadding(dp(10), dp(8), dp(10), dp(8));
+        indicador.setTextSize(14.5f);
+        indicador.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        indicador.setPadding(dp(14), dp(9), dp(14), dp(9));
         LinearLayout.LayoutParams paramsIndicador = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        paramsIndicador.topMargin = dp(12);
-        raiz.addView(indicador, paramsIndicador);
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        paramsIndicador.topMargin = dp(10);
+        cabecera.addView(indicador, paramsIndicador);
 
         estado = new TextView(this);
-        estado.setTextSize(15);
+        estado.setTextSize(13.5f);
+        estado.setTextColor(COLOR_SUAVE);
         estado.setTextIsSelectable(true);
         estado.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        estado.setPadding(dp(10), dp(10), dp(10), dp(10));
-        estado.setBackgroundColor(Color.rgb(227, 242, 253));
-        LinearLayout.LayoutParams paramsEstado = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        paramsEstado.topMargin = dp(8);
-        raiz.addView(estado, paramsEstado);
+        estado.setPadding(dp(2), dp(6), dp(2), dp(2));
+        cabecera.addView(estado);
 
-        botonBuscar = boton("Buscar panel");
+        botonBuscar = botonPrimario("Buscar panel", R.drawable.ic_search);
         botonBuscar.setContentDescription("Buscar el panel LED por Bluetooth");
-        botonBuscar.setOnClickListener(v -> buscarPanel(false));
-        botonDesconectar = boton("Desconectar");
+        botonBuscar.setOnClickListener(v -> {
+            mostrarSeccion(3);
+            buscarPanel(false);
+        });
+        botonDesconectar = botonSecundario("Desconectar", R.drawable.ic_wifi_off);
         botonDesconectar.setOnClickListener(v -> desconectarAMano());
-        raiz.addView(fila(botonBuscar, botonDesconectar));
+        cabecera.addView(fila(botonBuscar, botonDesconectar));
+        raiz.addView(cabecera);
 
-        listaDispositivos = new ListView(this);
-        adaptadorLista = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1);
-        listaDispositivos.setAdapter(adaptadorLista);
-        listaDispositivos.setOnItemClickListener((padre, vista, posicion, id) -> {
-            if (posicion < dispositivos.size() && !conexionEnCurso && !conectado) {
-                iniciarConexion(dispositivos.get(posicion), MAX_INTENTOS_MANUAL, false);
+        // ----- Secciones con pestañas -----
+        android.widget.FrameLayout marco = new android.widget.FrameLayout(this);
+        secciones = new LinearLayout[4];
+        String[] nombresPestana = {"Mensaje", "Guardados", "Crear", "Ajustes"};
+        for (int i = 0; i < 4; i++) {
+            ScrollView desplazamiento = new ScrollView(this);
+            desplazamiento.setFillViewport(true);
+            LinearLayout seccion = new LinearLayout(this);
+            seccion.setOrientation(LinearLayout.VERTICAL);
+            seccion.setPadding(dp(16), dp(2), dp(16), dp(20));
+            desplazamiento.addView(seccion);
+            desplazamiento.setVisibility(i == 0 ? View.VISIBLE : View.GONE);
+            marco.addView(desplazamiento, new android.widget.FrameLayout.LayoutParams(
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
+            secciones[i] = seccion;
+            desplazamiento.setContentDescription("Sección " + nombresPestana[i]);
+            if (desplazamientos == null) {
+                desplazamientos = new ScrollView[4];
+            }
+            desplazamientos[i] = desplazamiento;
+        }
+        raiz.addView(marco, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
+
+        construirSeccionMensaje(secciones[0]);
+        construirSeccionGuardados(secciones[1]);
+        construirSeccionCrear(secciones[2]);
+        construirSeccionAjustes(secciones[3]);
+
+        // ----- Barra inferior de pestañas -----
+        LinearLayout barraPestanas = new LinearLayout(this);
+        barraPestanas.setOrientation(LinearLayout.HORIZONTAL);
+        barraPestanas.setBackgroundColor(Color.rgb(16, 21, 29));
+        barraPestanas.setPadding(dp(6), dp(6), dp(6), dp(8));
+        int[] iconosPestana = {R.drawable.ic_message_square, R.drawable.ic_bookmark,
+                R.drawable.ic_palette, R.drawable.ic_settings};
+        botonesPestana = new Button[4];
+        for (int i = 0; i < 4; i++) {
+            final int indice = i;
+            Button b = new Button(this);
+            b.setText(nombresPestana[i]);
+            b.setAllCaps(false);
+            b.setTextSize(12.5f);
+            b.setMinHeight(dp(58));
+            b.setStateListAnimator(null);
+            try {
+                android.graphics.drawable.Drawable icono = getDrawable(iconosPestana[i]);
+                if (icono != null) {
+                    icono = icono.mutate();
+                    icono.setBounds(0, 0, dp(23), dp(23));
+                    b.setCompoundDrawables(null, icono, null, null);
+                    b.setCompoundDrawablePadding(dp(2));
+                }
+            } catch (Exception ignorado) {
+                // Solo texto.
+            }
+            b.setContentDescription("Pestaña " + nombresPestana[i]);
+            b.setOnClickListener(v -> mostrarSeccion(indice));
+            botonesPestana[i] = b;
+            barraPestanas.addView(b, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        }
+        raiz.addView(barraPestanas);
+        setContentView(raiz);
+        mostrarSeccion(0);
+
+        campoTexto.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) {
+                actualizarVistaPrevia();
             }
         });
-        raiz.addView(listaDispositivos, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(132)));
+    }
 
-        raiz.addView(etiqueta("Texto a mostrar"));
-        campoTexto = new EditText(this);
-        campoTexto.setHint("Ej.: TAXI LIBRE");
-        campoTexto.setSingleLine(true);
-        campoTexto.setMinHeight(dp(56));
-        raiz.addView(campoTexto);
+    private void mostrarSeccion(int indice) {
+        seccionActual = indice;
+        for (int i = 0; i < 4; i++) {
+            desplazamientos[i].setVisibility(i == indice ? View.VISIBLE : View.GONE);
+            boolean elegida = i == indice;
+            botonesPestana[i].setBackground(elegida
+                    ? fondoBorde(Color.rgb(43, 33, 8), 16, COLOR_ACENTO)
+                    : fondo(Color.TRANSPARENT, 16));
+            botonesPestana[i].setTextColor(elegida
+                    ? Color.rgb(255, 176, 32) : COLOR_SUAVE);
+            android.graphics.drawable.Drawable[] iconos =
+                    botonesPestana[i].getCompoundDrawables();
+            if (iconos[1] != null) {
+                iconos[1].setTint(elegida ? COLOR_ACENTO : COLOR_SUAVE);
+            }
+        }
+    }
 
-        raiz.addView(etiqueta("Vista previa (orientativa)"));
+    private void construirSeccionMensaje(LinearLayout seccion) {
+        LinearLayout tarjetaPrevia = tarjeta();
+        tarjetaPrevia.addView(tituloTarjeta("Tu panel", R.drawable.ic_zap));
         vistaPrevia = new VistaPreviaPanel(this);
         vistaPrevia.setContentDescription("Vista previa en píxeles del texto");
-        raiz.addView(vistaPrevia, new LinearLayout.LayoutParams(
+        tarjetaPrevia.addView(vistaPrevia, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
-        notaVistaPrevia = new TextView(this);
-        notaVistaPrevia.setTextSize(13);
-        notaVistaPrevia.setTextColor(Color.DKGRAY);
-        notaVistaPrevia.setPadding(0, dp(4), 0, 0);
-        raiz.addView(notaVistaPrevia);
-        TextView avisoPrevia = new TextView(this);
-        avisoPrevia.setText("El brillo y la velocidad reales se ven en el panel. "
-                + "Toca la previa para pausarla.");
-        avisoPrevia.setTextSize(12);
-        avisoPrevia.setTextColor(Color.DKGRAY);
-        raiz.addView(avisoPrevia);
+        notaVistaPrevia = nota("");
+        tarjetaPrevia.addView(notaVistaPrevia);
+        tarjetaPrevia.addView(nota("Toca la previa para pausar el desplazamiento. "
+                + "El brillo y la velocidad reales se ven en el panel."));
+        seccion.addView(tarjetaPrevia);
 
-        raiz.addView(etiqueta("Color"));
-        selectorColor = selector(NOMBRES_COLOR);
-        raiz.addView(selectorColor);
+        LinearLayout tarjetaTexto = tarjeta();
+        tarjetaTexto.addView(tituloTarjeta("Mensaje", R.drawable.ic_type));
+        campoTexto = new EditText(this);
+        campoTexto.setHint("Ej.: TAXI LIBRE");
+        campoTexto.setHintTextColor(COLOR_SUAVE);
+        campoTexto.setTextColor(COLOR_TEXTO);
+        campoTexto.setTextSize(18);
+        campoTexto.setSingleLine(true);
+        campoTexto.setMinHeight(dp(58));
+        campoTexto.setBackground(fondoBorde(COLOR_TARJETA_2, 14, COLOR_BORDE));
+        campoTexto.setPadding(dp(14), dp(8), dp(14), dp(8));
+        tarjetaTexto.addView(campoTexto);
 
-        raiz.addView(etiqueta("Efecto"));
-        selectorEfecto = selector(NOMBRES_EFECTO);
-        raiz.addView(selectorEfecto);
+        tarjetaTexto.addView(etiqueta("Color"));
+        chipsColor = new Button[NOMBRES_COLOR.length];
+        for (int i = 0; i < NOMBRES_COLOR.length; i++) {
+            final int indice = i;
+            String nombre = NOMBRES_COLOR[i]
+                    .replace("Arcoíris por letra", "Arcoíris")
+                    .replace("Arcoíris del panel", "Arcoíris panel");
+            chipsColor[i] = chip((i < 8 ? "● " : "◐ ") + nombre);
+            chipsColor[i].setContentDescription("Color " + NOMBRES_COLOR[i]);
+            chipsColor[i].setOnClickListener(v -> {
+                indiceColor = indice;
+                pintarChipsColor();
+                actualizarVistaPrevia();
+            });
+        }
+        tarjetaTexto.addView(filaChips(chipsColor));
 
-        etiquetaVelocidad = etiqueta("Velocidad: 80 (0 lento, 100 rápido)");
-        raiz.addView(etiquetaVelocidad);
-        barraVelocidad = new SeekBar(this);
-        barraVelocidad.setMax(100);
+        tarjetaTexto.addView(etiqueta("Efecto"));
+        String[] efectosCortos = {"← Izquierda", "Fijo", "Derecha →", "Parpadeo",
+                "Respiración", "Nieve", "Láser"};
+        chipsEfecto = new Button[efectosCortos.length];
+        for (int i = 0; i < efectosCortos.length; i++) {
+            final int indice = i;
+            chipsEfecto[i] = chip(efectosCortos[i]);
+            chipsEfecto[i].setContentDescription("Efecto " + NOMBRES_EFECTO[i]);
+            chipsEfecto[i].setOnClickListener(v -> {
+                indiceEfecto = indice;
+                pintarChipsEfecto();
+                actualizarVistaPrevia();
+            });
+        }
+        tarjetaTexto.addView(filaChips(chipsEfecto));
+
+        etiquetaVelocidad = etiqueta("Velocidad: 80");
+        tarjetaTexto.addView(etiquetaVelocidad);
+        barraVelocidad = barra();
         barraVelocidad.setProgress(80);
-        barraVelocidad.setMinimumHeight(dp(48));
         barraVelocidad.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int p, boolean usuario) {
                 etiquetaVelocidad.setText("Velocidad: " + p + " (0 lento, 100 rápido)");
@@ -368,170 +742,526 @@ public class MainActivity extends Activity {
             @Override public void onStartTrackingTouch(SeekBar s) {}
             @Override public void onStopTrackingTouch(SeekBar s) {}
         });
-        raiz.addView(barraVelocidad);
+        tarjetaTexto.addView(barraVelocidad);
 
-        raiz.addView(etiqueta("Tamaño del panel"));
-        selectorTamano = selector(TAMANOS);
-        raiz.addView(selectorTamano);
-        TextView notaTamano = new TextView(this);
-        notaTamano.setText("Si el texto sale a mitad, repetido o torcido, prueba otro "
-                + "tamaño: lo que manda es el alto (16 o 32).");
-        notaTamano.setTextSize(12);
-        notaTamano.setTextColor(Color.DKGRAY);
-        raiz.addView(notaTamano);
+        casillaEspejo = interruptor("Espejo para parabrisas (legible desde fuera)");
+        tarjetaTexto.addView(casillaEspejo);
+        casillaFondo = interruptor("Fondo rojo de alerta");
+        tarjetaTexto.addView(casillaFondo);
 
-        casillaEspejo = new CheckBox(this);
-        casillaEspejo.setText("Espejo para parabrisas (legible desde fuera)");
-        casillaEspejo.setMinHeight(dp(52));
-        raiz.addView(casillaEspejo);
-        casillaFondo = new CheckBox(this);
-        casillaFondo.setText("Fondo rojo de alerta");
-        casillaFondo.setMinHeight(dp(52));
-        raiz.addView(casillaFondo);
-
-        raiz.addView(etiqueta("Guardar en el control remoto"));
-        String[] ranuras = new String[10];
-        ranuras[0] = "No guardar, solo mostrar ahora";
+        tarjetaTexto.addView(etiqueta("Guardar en el control remoto"));
+        chipsRanura = new Button[10];
+        chipsRanura[0] = chip("Solo mostrar");
         for (int i = 1; i <= 9; i++) {
-            ranuras[i] = "Guardar en la ranura " + i + " (botón " + i + " del control)";
+            chipsRanura[i] = chip("Ranura " + i);
         }
-        selectorRanura = selector(ranuras);
-        raiz.addView(selectorRanura);
+        for (int i = 0; i < chipsRanura.length; i++) {
+            final int indice = i;
+            chipsRanura[i].setOnClickListener(v -> {
+                ranuraEnviar = indice;
+                pintarChipsRanura();
+            });
+        }
+        tarjetaTexto.addView(filaChips(chipsRanura));
+        tarjetaTexto.addView(nota("«Solo mostrar» no graba nada. Guardar en una "
+                + "ranura pide confirmación antes."));
+        seccion.addView(tarjetaTexto);
 
-        botonEnviar = boton("Enviar texto al panel");
-        botonEnviar.setTextSize(19);
-        botonEnviar.setMinHeight(dp(68));
+        botonEnviar = botonPrimario("Enviar texto al panel", R.drawable.ic_send);
+        botonEnviar.setTextSize(18);
+        botonEnviar.setMinHeight(dp(64));
         botonEnviar.setOnClickListener(v -> enviarTexto());
         LinearLayout.LayoutParams paramsEnviar = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        paramsEnviar.topMargin = dp(16);
-        raiz.addView(botonEnviar, paramsEnviar);
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        paramsEnviar.topMargin = dp(14);
+        seccion.addView(botonEnviar, paramsEnviar);
 
-        raiz.addView(etiqueta("Mensajes guardados (botones 1-9 del control)"));
-        TextView notaMensajes = new TextView(this);
-        notaMensajes.setText("Toca un mensaje para mostrarlo ahora sin grabarlo. "
-                + "«Guardar en ranura» lo deja en ese botón del control.");
-        notaMensajes.setTextSize(12);
-        notaMensajes.setTextColor(Color.DKGRAY);
-        raiz.addView(notaMensajes);
-        for (int i = 1; i <= Mensajes.TOTAL; i++) {
-            final int numero = i;
-            Button botonMensaje = boton("");
-            botonMensaje.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
-            botonMensaje.setOnClickListener(v -> mostrarMensajeGuardado(numero));
-            botonesMensaje[i - 1] = botonMensaje;
-            raiz.addView(botonMensaje);
-            Button botonEditar = boton("Editar");
-            botonEditar.setMinHeight(dp(48));
-            botonEditar.setOnClickListener(v -> editarMensaje(numero));
-            Button botonGuardarRanura = boton("Guardar en ranura " + numero);
-            botonGuardarRanura.setMinHeight(dp(48));
-            botonGuardarRanura.setOnClickListener(v -> guardarMensajeEnRanura(numero));
-            raiz.addView(fila(botonEditar, botonGuardarRanura));
-        }
-
+        LinearLayout tarjetaBrillo = tarjeta();
+        tarjetaBrillo.addView(tituloTarjeta("Brillo y encendido", R.drawable.ic_sun));
         etiquetaBrillo = etiqueta("Brillo: 60");
-        raiz.addView(etiquetaBrillo);
-        barraBrillo = new SeekBar(this);
-        barraBrillo.setMax(100);
+        tarjetaBrillo.addView(etiquetaBrillo);
+        barraBrillo = barra();
         barraBrillo.setProgress(60);
-        barraBrillo.setMinimumHeight(dp(48));
         barraBrillo.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int p, boolean usuario) {
-                etiquetaBrillo.setText("Brillo: " + p + (p == 0 ? " (parece apagado)" : ""));
+                etiquetaBrillo.setText("Brillo: " + p
+                        + (p == 0 ? " (parece apagado)" : ""));
             }
             @Override public void onStartTrackingTouch(SeekBar s) {}
             @Override public void onStopTrackingTouch(SeekBar s) {
                 ponerBrillo(s.getProgress());
             }
         });
-        raiz.addView(barraBrillo);
-        Button botonDia = boton("Día (85)");
-        botonDia.setOnClickListener(v -> ponerBrillo(85));
-        Button botonNoche = boton("Noche (15)");
-        botonNoche.setOnClickListener(v -> ponerBrillo(15));
-        Button botonApagarPanel = boton("Apagar");
+        tarjetaBrillo.addView(barraBrillo);
+        botonDia = botonSecundario("Día", R.drawable.ic_sun);
+        botonDia.setOnClickListener(v -> ponerBrillo(brilloDia));
+        botonNoche = botonSecundario("Noche", R.drawable.ic_moon);
+        botonNoche.setOnClickListener(v -> ponerBrillo(brilloNoche));
+        Button botonApagarPanel = botonSecundario("Apagar", R.drawable.ic_power);
         botonApagarPanel.setOnClickListener(v -> {
             if (exigirConexion()) {
+                pararLista("Lista parada: panel apagado.");
                 enviarComando(Protocolo.encendido(false), "Panel apagado");
             }
         });
-        raiz.addView(fila(botonDia, botonNoche, botonApagarPanel));
-
-        Button botonEncender = boton("Encender panel");
+        tarjetaBrillo.addView(fila(botonDia, botonNoche, botonApagarPanel));
+        Button botonEncender = botonSecundario("Encender panel", R.drawable.ic_zap);
         botonEncender.setOnClickListener(v -> {
             if (exigirConexion()) {
                 enviarComando(Protocolo.encendido(true), "Panel encendido");
             }
         });
-        raiz.addView(botonEncender);
+        tarjetaBrillo.addView(botonEncender);
+        seccion.addView(tarjetaBrillo);
+    }
 
-        raiz.addView(etiqueta("Mostrar una ranura guardada"));
-        String[] numeros = {"1", "2", "3", "4", "5", "6", "7", "8", "9"};
-        selectorMostrar = selector(numeros);
-        Button botonMostrar = boton("Mostrar");
+    private void pintarChipsColor() {
+        for (int i = 0; i < chipsColor.length; i++) {
+            pintarChip(chipsColor[i], i == indiceColor);
+            if (i < 8) {
+                chipsColor[i].setTextColor(i == indiceColor
+                        ? Color.rgb(255, 176, 32)
+                        : (0xFF000000 | (VALORES_COLOR[i] == 0x0066FF
+                                ? 0x2E7DFF : VALORES_COLOR[i])));
+            }
+        }
+    }
+
+    private void pintarChipsEfecto() {
+        for (int i = 0; i < chipsEfecto.length; i++) {
+            pintarChip(chipsEfecto[i], i == indiceEfecto);
+        }
+    }
+
+    private void pintarChipsRanura() {
+        for (int i = 0; i < chipsRanura.length; i++) {
+            pintarChip(chipsRanura[i], i == ranuraEnviar);
+        }
+    }
+
+    private void construirSeccionGuardados(LinearLayout seccion) {
+        LinearLayout tarjetaLista = tarjeta();
+        tarjetaLista.addView(tituloTarjeta("Lista en bucle", R.drawable.ic_list_music));
+        tarjetaLista.addView(nota("Marca mensajes con «En lista» y se mostrarán "
+                + "uno tras otro, en el orden en que los marques, hasta que pares."));
+        etiquetaLista = nota("");
+        etiquetaLista.setTextColor(COLOR_TEXTO);
+        etiquetaLista.setTextSize(14);
+        tarjetaLista.addView(etiquetaLista);
+        etiquetaSegundosLista = etiqueta("Tiempo por mensaje: 6 s");
+        tarjetaLista.addView(etiquetaSegundosLista);
+        barraSegundosLista = barra();
+        barraSegundosLista.setMax(ListaReproduccion.SEGUNDOS_MAX
+                - ListaReproduccion.SEGUNDOS_MIN);
+        barraSegundosLista.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int p, boolean usuario) {
+                int segundos = p + ListaReproduccion.SEGUNDOS_MIN;
+                etiquetaSegundosLista.setText("Tiempo por mensaje: " + segundos + " s");
+                if (lista != null) {
+                    lista.setSegundos(segundos);
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {
+                guardarPreferencias();
+            }
+        });
+        tarjetaLista.addView(barraSegundosLista);
+        botonListaIniciar = botonPrimario("Iniciar lista", R.drawable.ic_play);
+        botonListaIniciar.setOnClickListener(v -> iniciarLista());
+        botonListaPausar = botonSecundario("Pausar", R.drawable.ic_pause);
+        botonListaPausar.setOnClickListener(v -> pausarOSeguirLista());
+        botonListaParar = botonSecundario("Parar", R.drawable.ic_square);
+        botonListaParar.setOnClickListener(v -> pararLista("Lista parada."));
+        tarjetaLista.addView(fila(botonListaIniciar, botonListaPausar, botonListaParar));
+        seccion.addView(tarjetaLista);
+
+        LinearLayout tarjetaMensajes = tarjeta();
+        tarjetaMensajes.addView(tituloTarjeta("Mensajes guardados",
+                R.drawable.ic_bookmark));
+        tarjetaMensajes.addView(nota("Toca un mensaje para mostrarlo ahora sin "
+                + "grabarlo. «Ranura» lo deja en ese botón del control remoto."));
+        for (int i = 1; i <= Mensajes.TOTAL; i++) {
+            final int numero = i;
+            Button botonMensaje = botonSecundario("", R.drawable.ic_send);
+            botonMensaje.setGravity(android.view.Gravity.START
+                    | android.view.Gravity.CENTER_VERTICAL);
+            botonMensaje.setOnClickListener(v -> mostrarMensajeGuardado(numero));
+            botonesMensaje[i - 1] = botonMensaje;
+            LinearLayout.LayoutParams paramsMensaje = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            paramsMensaje.topMargin = dp(10);
+            tarjetaMensajes.addView(botonMensaje, paramsMensaje);
+            Button botonEditar = botonSecundario("Editar", R.drawable.ic_pencil);
+            botonEditar.setMinHeight(dp(48));
+            botonEditar.setOnClickListener(v -> editarMensaje(numero));
+            Button botonEnLista = chip("En lista");
+            botonEnLista.setContentDescription("Incluir el mensaje " + numero
+                    + " en la lista en bucle");
+            botonEnLista.setOnClickListener(v -> alternarEnLista(numero));
+            botonesEnLista[i - 1] = botonEnLista;
+            Button botonGuardarRanura = botonSecundario("Ranura " + numero,
+                    R.drawable.ic_save);
+            botonGuardarRanura.setMinHeight(dp(48));
+            botonGuardarRanura.setOnClickListener(v -> guardarMensajeEnRanura(numero));
+            tarjetaMensajes.addView(fila(botonEditar, botonEnLista, botonGuardarRanura));
+        }
+        seccion.addView(tarjetaMensajes);
+
+        LinearLayout tarjetaRanuras = tarjeta();
+        tarjetaRanuras.addView(tituloTarjeta("Mostrar una ranura guardada",
+                R.drawable.ic_eye));
+        chipsMostrar = new Button[9];
+        for (int i = 0; i < 9; i++) {
+            final int indice = i;
+            chipsMostrar[i] = chip(String.valueOf(i + 1));
+            chipsMostrar[i].setContentDescription("Ranura " + (i + 1));
+            chipsMostrar[i].setOnClickListener(v -> {
+                indiceMostrar = indice;
+                pintarChipsMostrar();
+            });
+        }
+        tarjetaRanuras.addView(filaChips(chipsMostrar));
+        Button botonMostrar = botonSecundario("Mostrar ranura", R.drawable.ic_eye);
         botonMostrar.setOnClickListener(v -> {
             if (exigirConexion()) {
-                int n = selectorMostrar.getSelectedItemPosition() + 1;
-                mostrarRanura(n);
+                pararLista(null);
+                mostrarRanura(indiceMostrar + 1);
             }
         });
-        LinearLayout filaRanura = new LinearLayout(this);
-        filaRanura.setOrientation(LinearLayout.HORIZONTAL);
-        filaRanura.addView(selectorMostrar, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        filaRanura.addView(botonMostrar, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1));
-        raiz.addView(filaRanura);
+        tarjetaRanuras.addView(botonMostrar);
+        seccion.addView(tarjetaRanuras);
+    }
 
-        raiz.addView(etiqueta("Reloj en el panel"));
-        String[] estilosReloj = new String[9];
-        for (int i = 0; i <= 8; i++) {
-            estilosReloj[i] = "Estilo de reloj " + i;
+    private void pintarChipsMostrar() {
+        for (int i = 0; i < chipsMostrar.length; i++) {
+            pintarChip(chipsMostrar[i], i == indiceMostrar);
         }
-        selectorReloj = selector(estilosReloj);
-        raiz.addView(selectorReloj);
-        casillaFecha = new CheckBox(this);
-        casillaFecha.setText("Mostrar también la fecha");
-        casillaFecha.setMinHeight(dp(52));
-        raiz.addView(casillaFecha);
-        Button botonReloj = boton("Poner el reloj");
-        botonReloj.setOnClickListener(v -> ponerReloj());
-        raiz.addView(botonReloj);
+    }
 
-        TextView nota = new TextView(this);
-        nota.setText("\nAyuda: alimenta el panel con USB de 5V/2A. Solo admite un "
-                + "teléfono conectado: si la app oficial u otro teléfono están "
-                + "conectados a él, esta app no podrá entrar. Si la conexión falla, "
-                + "la app reintenta sola varias veces; el mensaje de arriba dice el "
-                + "paso, el código y el intento. Los mensajes de ejemplo se editan "
-                + "con «Editar» y quedan guardados en la app aunque cierres.");
-        nota.setTextSize(13);
-        nota.setTextColor(Color.DKGRAY);
-        raiz.addView(nota);
+    private void construirSeccionCrear(LinearLayout seccion) {
+        LinearLayout tarjetaPrevia = tarjeta();
+        tarjetaPrevia.addView(tituloTarjeta("Vista previa", R.drawable.ic_eye));
+        vistaPreviaCrear = new VistaPreviaPanel(this);
+        vistaPreviaCrear.setContentDescription("Vista previa de la imagen o el dibujo");
+        tarjetaPrevia.addView(vistaPreviaCrear, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        notaCrear = nota("Elige una imagen o dibuja abajo: aquí se ve tal como "
+                + "saldrá en el panel.");
+        tarjetaPrevia.addView(notaCrear);
+        seccion.addView(tarjetaPrevia);
 
-        ScrollView desplazamiento = new ScrollView(this);
-        desplazamiento.addView(raiz);
-        setContentView(desplazamiento);
+        LinearLayout tarjetaImagen = tarjeta();
+        tarjetaImagen.addView(tituloTarjeta("Imagen o GIF", R.drawable.ic_image));
+        tarjetaImagen.addView(nota("Una foto se recorta y se reduce al tamaño "
+                + "del panel. Un GIF animado se envía tal cual si ya tiene el "
+                + "tamaño del panel; si no, se envía su primer fotograma."));
+        Button botonElegir = botonSecundario("Elegir imagen o GIF",
+                R.drawable.ic_folder_open);
+        botonElegir.setOnClickListener(v -> elegirImagen());
+        tarjetaImagen.addView(botonElegir);
+        botonEnviarImagen = botonPrimario("Enviar imagen al panel",
+                R.drawable.ic_send);
+        botonEnviarImagen.setOnClickListener(v -> enviarImagen());
+        tarjetaImagen.addView(botonEnviarImagen);
+        seccion.addView(tarjetaImagen);
 
-        campoTexto.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
-            @Override public void afterTextChanged(Editable s) {
-                actualizarVistaPrevia();
+        LinearLayout tarjetaDibujo = tarjeta();
+        tarjetaDibujo.addView(tituloTarjeta("Dibujar", R.drawable.ic_palette));
+        vistaDibujo = new VistaDibujo(this);
+        vistaDibujo.setDibujo(dibujo);
+        vistaDibujo.setOyente(() -> {
+            guardarDibujo();
+            vistaPreviaCrear.mostrarPixeles(dibujo.pixeles(),
+                    dibujo.ancho(), dibujo.alto());
+            notaCrear.setText("Dibujo " + dibujo.ancho() + "×" + dibujo.alto()
+                    + ". Se guarda solo en la app.");
+        });
+        tarjetaDibujo.addView(vistaDibujo, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        tarjetaDibujo.addView(etiqueta("Color del lápiz"));
+        int[] coloresDibujo = {0xFF0000, 0xFF8000, 0xFFFF00, 0x00FF00,
+                0x00FFFF, 0x0066FF, 0xFF00FF, 0xFFFFFF};
+        String[] nombresDibujo = {"Rojo", "Naranja", "Amarillo", "Verde",
+                "Cian", "Azul", "Magenta", "Blanco"};
+        chipsColorDibujo = new Button[coloresDibujo.length];
+        for (int i = 0; i < coloresDibujo.length; i++) {
+            final int indice = i;
+            final int color = coloresDibujo[i];
+            chipsColorDibujo[i] = chip("● " + nombresDibujo[i]);
+            chipsColorDibujo[i].setContentDescription("Lápiz " + nombresDibujo[i]);
+            chipsColorDibujo[i].setOnClickListener(v -> {
+                vistaDibujo.setColorActual(color);
+                pintarChipsDibujo(indice);
+                pintarHerramientas();
+            });
+        }
+        tarjetaDibujo.addView(filaChips(chipsColorDibujo));
+
+        botonLapiz = botonSecundario("Lápiz", R.drawable.ic_pencil);
+        botonLapiz.setOnClickListener(v -> {
+            vistaDibujo.setHerramienta(VistaDibujo.HERRAMIENTA_LAPIZ);
+            pintarHerramientas();
+        });
+        botonBorrador = botonSecundario("Borrador", R.drawable.ic_eraser);
+        botonBorrador.setOnClickListener(v -> {
+            vistaDibujo.setHerramienta(VistaDibujo.HERRAMIENTA_BORRADOR);
+            pintarHerramientas();
+        });
+        botonCubo = botonSecundario("Rellenar", R.drawable.ic_paint_bucket);
+        botonCubo.setOnClickListener(v -> {
+            vistaDibujo.setHerramienta(VistaDibujo.HERRAMIENTA_CUBO);
+            pintarHerramientas();
+        });
+        tarjetaDibujo.addView(fila(botonLapiz, botonBorrador, botonCubo));
+        Button botonDeshacer = botonSecundario("Deshacer", R.drawable.ic_rotate_ccw);
+        botonDeshacer.setOnClickListener(v -> {
+            if (dibujo.deshacer()) {
+                vistaDibujo.refrescar();
+                guardarDibujo();
+                vistaPreviaCrear.mostrarPixeles(dibujo.pixeles(),
+                        dibujo.ancho(), dibujo.alto());
+            } else {
+                avisar("Nada que deshacer");
             }
         });
-        AdapterView.OnItemSelectedListener oyentePrevia =
-                new AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(AdapterView<?> padre, View vista,
-                                                 int posicion, long id) {
-                actualizarVistaPrevia();
+        Button botonLimpiar = botonPeligro("Limpiar", R.drawable.ic_trash);
+        botonLimpiar.setOnClickListener(v -> {
+            dibujo.limpiar();
+            vistaDibujo.refrescar();
+            guardarDibujo();
+            vistaPreviaCrear.mostrarPixeles(dibujo.pixeles(),
+                    dibujo.ancho(), dibujo.alto());
+        });
+        tarjetaDibujo.addView(fila(botonDeshacer, botonLimpiar));
+        botonEnviarDibujo = botonPrimario("Enviar dibujo al panel",
+                R.drawable.ic_send);
+        botonEnviarDibujo.setOnClickListener(v -> enviarDibujo());
+        tarjetaDibujo.addView(botonEnviarDibujo);
+        seccion.addView(tarjetaDibujo);
+
+        LinearLayout tarjetaRanuraCrear = tarjeta();
+        tarjetaRanuraCrear.addView(tituloTarjeta("Guardar en el control remoto",
+                R.drawable.ic_save));
+        tarjetaRanuraCrear.addView(nota("Vale para la imagen y para el dibujo. "
+                + "«Solo mostrar» no graba nada; guardar pide confirmación."));
+        chipsRanuraCrear = new Button[10];
+        chipsRanuraCrear[0] = chip("Solo mostrar");
+        for (int i = 1; i <= 9; i++) {
+            chipsRanuraCrear[i] = chip("Ranura " + i);
+        }
+        for (int i = 0; i < chipsRanuraCrear.length; i++) {
+            final int indice = i;
+            chipsRanuraCrear[i].setOnClickListener(v -> {
+                ranuraCrear = indice;
+                pintarChipsRanuraCrear();
+            });
+        }
+        tarjetaRanuraCrear.addView(filaChips(chipsRanuraCrear));
+        seccion.addView(tarjetaRanuraCrear);
+    }
+
+    private void pintarChipsDibujo(int elegido) {
+        for (int i = 0; i < chipsColorDibujo.length; i++) {
+            pintarChip(chipsColorDibujo[i], i == elegido);
+        }
+    }
+
+    private void pintarHerramientas() {
+        int h = vistaDibujo.herramienta();
+        botonLapiz.setBackground(h == VistaDibujo.HERRAMIENTA_LAPIZ
+                ? fondoBorde(Color.rgb(43, 33, 8), 16, COLOR_ACENTO)
+                : fondoBorde(COLOR_TARJETA_2, 16, COLOR_BORDE));
+        botonBorrador.setBackground(h == VistaDibujo.HERRAMIENTA_BORRADOR
+                ? fondoBorde(Color.rgb(43, 33, 8), 16, COLOR_ACENTO)
+                : fondoBorde(COLOR_TARJETA_2, 16, COLOR_BORDE));
+        botonCubo.setBackground(h == VistaDibujo.HERRAMIENTA_CUBO
+                ? fondoBorde(Color.rgb(43, 33, 8), 16, COLOR_ACENTO)
+                : fondoBorde(COLOR_TARJETA_2, 16, COLOR_BORDE));
+    }
+
+    private void pintarChipsRanuraCrear() {
+        for (int i = 0; i < chipsRanuraCrear.length; i++) {
+            pintarChip(chipsRanuraCrear[i], i == ranuraCrear);
+        }
+    }
+
+    private void construirSeccionAjustes(LinearLayout seccion) {
+        LinearLayout tarjetaConexion = tarjeta();
+        tarjetaConexion.addView(tituloTarjeta("Paneles encontrados",
+                R.drawable.ic_bluetooth));
+        listaDispositivos = new ListView(this);
+        listaDispositivos.setBackground(fondoBorde(COLOR_TARJETA_2, 14, COLOR_BORDE));
+        listaDispositivos.setDividerHeight(0);
+        adaptadorLista = new ArrayAdapter<String>(this,
+                android.R.layout.simple_list_item_1) {
+            @Override
+            public View getView(int posicion, View vista, android.view.ViewGroup padre) {
+                TextView t = (TextView) super.getView(posicion, vista, padre);
+                t.setTextColor(COLOR_TEXTO);
+                t.setTextSize(14.5f);
+                t.setPadding(dp(14), dp(12), dp(14), dp(12));
+                t.setBackgroundColor(Color.TRANSPARENT);
+                return t;
             }
-            @Override public void onNothingSelected(AdapterView<?> padre) {}
         };
-        selectorColor.setOnItemSelectedListener(oyentePrevia);
-        selectorEfecto.setOnItemSelectedListener(oyentePrevia);
-        selectorTamano.setOnItemSelectedListener(oyentePrevia);
+        listaDispositivos.setAdapter(adaptadorLista);
+        listaDispositivos.setOnItemClickListener((padre, vista, posicion, id) -> {
+            if (posicion < dispositivos.size() && !conexionEnCurso && !conectado) {
+                iniciarConexion(dispositivos.get(posicion), MAX_INTENTOS_MANUAL, false);
+            }
+        });
+        tarjetaConexion.addView(listaDispositivos, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(132)));
+        tarjetaConexion.addView(nota("Toca «Buscar panel» arriba y luego el "
+                + "panel en esta lista (LED_BLE_…)."));
+        botonOlvidar = botonPeligro("Olvidar panel guardado", R.drawable.ic_trash);
+        botonOlvidar.setOnClickListener(v -> olvidarPanel());
+        tarjetaConexion.addView(botonOlvidar);
+        seccion.addView(tarjetaConexion);
+
+        LinearLayout tarjetaTamano = tarjeta();
+        tarjetaTamano.addView(tituloTarjeta("Tamaño del panel",
+                R.drawable.ic_sliders_horizontal));
+        chipsTamano = new Button[TAMANOS.length];
+        String[] tamanosCortos = {"Automático", "16×64", "16×96", "16×128", "32×128"};
+        for (int i = 0; i < TAMANOS.length; i++) {
+            final int indice = i;
+            chipsTamano[i] = chip(tamanosCortos[i]);
+            chipsTamano[i].setContentDescription("Tamaño " + TAMANOS[i]);
+            chipsTamano[i].setOnClickListener(v -> {
+                indiceTamano = indice;
+                pintarChipsTamano();
+                actualizarVistaPrevia();
+                ajustarDibujoAlPanel();
+                guardarPreferencias();
+            });
+        }
+        tarjetaTamano.addView(filaChips(chipsTamano));
+        tarjetaTamano.addView(nota("Automático pregunta el tamaño al panel al "
+                + "conectar. Si el texto sale a mitad, repetido o torcido, prueba "
+                + "otro: lo que manda es el alto (16 o 32)."));
+        casillaOrientacion = interruptor("Girar el panel 180° (montado al revés)");
+        casillaOrientacion.setOnCheckedChangeListener((b, marcado) -> {
+            guardarPreferencias();
+            if (conectado) {
+                enviarComando(Protocolo.orientacion(marcado ? 2 : 0),
+                        marcado ? "Panel girado 180°" : "Panel en su orientación normal");
+            } else {
+                ponerEstado("Orientación guardada: se aplicará al conectar.");
+            }
+        });
+        tarjetaTamano.addView(casillaOrientacion);
+        seccion.addView(tarjetaTamano);
+
+        LinearLayout tarjetaBrillo = tarjeta();
+        tarjetaBrillo.addView(tituloTarjeta("Brillo Día y Noche",
+                R.drawable.ic_sun_dim));
+        etiquetaDia = etiqueta("Día: 85");
+        tarjetaBrillo.addView(etiquetaDia);
+        barraDia = barra();
+        barraDia.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int p, boolean usuario) {
+                brilloDia = p;
+                etiquetaDia.setText("Día: " + p);
+                refrescarBotonesDiaNoche();
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {
+                guardarPreferencias();
+            }
+        });
+        tarjetaBrillo.addView(barraDia);
+        etiquetaNoche = etiqueta("Noche: 15");
+        tarjetaBrillo.addView(etiquetaNoche);
+        barraNoche = barra();
+        barraNoche.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int p, boolean usuario) {
+                brilloNoche = p;
+                etiquetaNoche.setText("Noche: " + p);
+                refrescarBotonesDiaNoche();
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {
+                guardarPreferencias();
+            }
+        });
+        tarjetaBrillo.addView(barraNoche);
+        tarjetaBrillo.addView(nota("Estos niveles usan los botones Día y Noche "
+                + "de la pestaña Mensaje."));
+        seccion.addView(tarjetaBrillo);
+
+        LinearLayout tarjetaReloj = tarjeta();
+        tarjetaReloj.addView(tituloTarjeta("Reloj en el panel", R.drawable.ic_clock));
+        chipsReloj = new Button[9];
+        for (int i = 0; i <= 8; i++) {
+            final int indice = i;
+            chipsReloj[i] = chip("Estilo " + i);
+            chipsReloj[i].setOnClickListener(v -> {
+                indiceReloj = indice;
+                pintarChipsReloj();
+                guardarPreferencias();
+            });
+        }
+        tarjetaReloj.addView(filaChips(chipsReloj));
+        casillaFecha = interruptor("Mostrar también la fecha");
+        tarjetaReloj.addView(casillaFecha);
+        Button botonReloj = botonSecundario("Poner el reloj", R.drawable.ic_clock);
+        botonReloj.setOnClickListener(v -> ponerReloj());
+        tarjetaReloj.addView(botonReloj);
+        seccion.addView(tarjetaReloj);
+
+        LinearLayout tarjetaExtra = tarjeta();
+        tarjetaExtra.addView(tituloTarjeta("Al conectar", R.drawable.ic_refresh_cw));
+        casillaEnviarAlConectar = interruptor(
+                "Enviar el texto de la pestaña Mensaje al conectar");
+        casillaEnviarAlConectar.setOnCheckedChangeListener((b, marcado) ->
+                guardarPreferencias());
+        tarjetaExtra.addView(casillaEnviarAlConectar);
+        tarjetaExtra.addView(nota("Apagado por defecto: nada se envía solo al "
+                + "conectar o reconectar si no lo activas."));
+        seccion.addView(tarjetaExtra);
+
+        LinearLayout tarjetaAyuda = tarjeta();
+        tarjetaAyuda.addView(tituloTarjeta("Ayuda", R.drawable.ic_info));
+        tarjetaAyuda.addView(nota("Alimenta el panel con USB de 5V/2A. Solo admite "
+                + "un teléfono conectado: si la app oficial u otro teléfono están "
+                + "conectados a él, esta app no podrá entrar. Si la conexión "
+                + "falla, la app reintenta sola varias veces; el mensaje de arriba "
+                + "dice el paso, el código y el intento.\n\n"
+                + "Guardar en las ranuras 1-9 del panel siempre pide confirmación: "
+                + "según el proyecto de código abierto, guardar datos dañados "
+                + "puede dejar el panel reiniciándose en bucle. Envía primero sin "
+                + "guardar y comprueba que sale bien.\n\n"
+                + "Sin internet, sin cuentas y sin rastreo. Iconos Lucide (MIT), "
+                + "protocolo de pypixelcolor (MIT), fuente GNU Unifont (OFL)."));
+        seccion.addView(tarjetaAyuda);
+    }
+
+    private void pintarChipsTamano() {
+        for (int i = 0; i < chipsTamano.length; i++) {
+            pintarChip(chipsTamano[i], i == indiceTamano);
+        }
+    }
+
+    private void pintarChipsReloj() {
+        for (int i = 0; i < chipsReloj.length; i++) {
+            pintarChip(chipsReloj[i], i == indiceReloj);
+        }
+    }
+
+    private void refrescarBotonesDiaNoche() {
+        if (botonDia != null) {
+            botonDia.setText("Día (" + brilloDia + ")");
+        }
+        if (botonNoche != null) {
+            botonNoche.setText("Noche (" + brilloNoche + ")");
+        }
     }
 
     private int acotar(int valor, int maximo) {
@@ -539,37 +1269,66 @@ public class MainActivity extends Activity {
     }
 
     private void restaurarPreferencias() {
+        restaurando = true;
         campoTexto.setText(preferencias.getString("texto", "TAXI LIBRE"));
-        selectorColor.setSelection(acotar(preferencias.getInt("color", 0), NOMBRES_COLOR.length - 1));
-        selectorEfecto.setSelection(acotar(preferencias.getInt("efecto", 0), NOMBRES_EFECTO.length - 1));
-        selectorTamano.setSelection(acotar(preferencias.getInt("tamano", 0), TAMANOS.length - 1));
-        selectorReloj.setSelection(acotar(preferencias.getInt("reloj_estilo", 0), 8));
+        indiceColor = acotar(preferencias.getInt("color", 0), NOMBRES_COLOR.length - 1);
+        indiceEfecto = acotar(preferencias.getInt("efecto", 0), NOMBRES_EFECTO.length - 1);
+        indiceTamano = acotar(preferencias.getInt("tamano", 0), TAMANOS.length - 1);
+        indiceReloj = acotar(preferencias.getInt("reloj_estilo", 0), 8);
         casillaEspejo.setChecked(preferencias.getBoolean("espejo", false));
         casillaFondo.setChecked(preferencias.getBoolean("fondo", false));
         casillaFecha.setChecked(preferencias.getBoolean("reloj_fecha", false));
+        casillaOrientacion.setChecked(preferencias.getBoolean("orientacion_180", false));
+        casillaEnviarAlConectar.setChecked(
+                preferencias.getBoolean("enviar_al_conectar", false));
         int velocidad = acotar(preferencias.getInt("velocidad", 80), 100);
         barraVelocidad.setProgress(velocidad);
         etiquetaVelocidad.setText("Velocidad: " + velocidad + " (0 lento, 100 rápido)");
         int brillo = acotar(preferencias.getInt("brillo", 60), 100);
         barraBrillo.setProgress(brillo);
         etiquetaBrillo.setText("Brillo: " + brillo);
+        barraDia.setProgress(brilloDia);
+        etiquetaDia.setText("Día: " + brilloDia);
+        barraNoche.setProgress(brilloNoche);
+        etiquetaNoche.setText("Noche: " + brilloNoche);
+        refrescarBotonesDiaNoche();
+        barraSegundosLista.setProgress(lista.segundos() - ListaReproduccion.SEGUNDOS_MIN);
+        etiquetaSegundosLista.setText("Tiempo por mensaje: " + lista.segundos() + " s");
+        pintarChipsColor();
+        pintarChipsEfecto();
+        pintarChipsRanura();
+        pintarChipsRanuraCrear();
+        pintarChipsMostrar();
+        pintarChipsTamano();
+        pintarChipsReloj();
+        pintarChipsDibujo(0);
+        pintarHerramientas();
+        refrescarLista();
+        vistaPreviaCrear.mostrarPixeles(dibujo.pixeles(), dibujo.ancho(), dibujo.alto());
+        restaurando = false;
     }
 
     private void guardarPreferencias() {
-        if (preferencias == null || campoTexto == null) {
+        if (restaurando || preferencias == null || campoTexto == null) {
             return;
         }
         preferencias.edit()
                 .putString("texto", campoTexto.getText().toString())
-                .putInt("color", selectorColor.getSelectedItemPosition())
-                .putInt("efecto", selectorEfecto.getSelectedItemPosition())
-                .putInt("tamano", selectorTamano.getSelectedItemPosition())
-                .putInt("reloj_estilo", selectorReloj.getSelectedItemPosition())
+                .putInt("color", indiceColor)
+                .putInt("efecto", indiceEfecto)
+                .putInt("tamano", indiceTamano)
+                .putInt("reloj_estilo", indiceReloj)
                 .putBoolean("espejo", casillaEspejo.isChecked())
                 .putBoolean("fondo", casillaFondo.isChecked())
                 .putBoolean("reloj_fecha", casillaFecha.isChecked())
+                .putBoolean("orientacion_180", casillaOrientacion.isChecked())
+                .putBoolean("enviar_al_conectar", casillaEnviarAlConectar.isChecked())
                 .putInt("velocidad", barraVelocidad.getProgress())
                 .putInt("brillo", barraBrillo.getProgress())
+                .putInt("brillo_dia", brilloDia)
+                .putInt("brillo_noche", brilloNoche)
+                .putString("lista_orden", lista.aTexto())
+                .putInt("lista_segundos", lista.segundos())
                 .apply();
     }
 
@@ -587,17 +1346,21 @@ public class MainActivity extends Activity {
                 indicador.setText("● Panel conectado"
                         + (nombreObjetivo != null ? ": " + nombreObjetivo : "")
                         + (tamanoDetectado ? " · " + anchoDetectado + "×" + altoPanelDetectado : ""));
-                indicador.setBackgroundColor(Color.rgb(200, 230, 201));
+                indicador.setBackground(fondoBorde(Color.rgb(18, 46, 38), 14, COLOR_OK));
+                indicador.setTextColor(Color.rgb(167, 243, 208));
             } else if (conexionEnCurso) {
                 indicador.setText("● Conectando… intento " + intentoConexion
                         + " de " + maxIntentosEpisodio);
-                indicador.setBackgroundColor(Color.rgb(255, 249, 196));
+                indicador.setBackground(fondoBorde(Color.rgb(52, 40, 14), 14, COLOR_AVISO));
+                indicador.setTextColor(Color.rgb(253, 230, 138));
             } else if (buscando) {
                 indicador.setText("● Buscando panel…");
-                indicador.setBackgroundColor(Color.rgb(255, 249, 196));
+                indicador.setBackground(fondoBorde(Color.rgb(52, 40, 14), 14, COLOR_AVISO));
+                indicador.setTextColor(Color.rgb(253, 230, 138));
             } else {
                 indicador.setText("○ Panel sin conectar");
-                indicador.setBackgroundColor(Color.rgb(238, 238, 238));
+                indicador.setBackground(fondoBorde(COLOR_TARJETA, 14, COLOR_BORDE));
+                indicador.setTextColor(COLOR_SUAVE);
             }
             botonBuscar.setEnabled(!conexionEnCurso && !buscando);
             botonDesconectar.setEnabled(conectado || conexionEnCurso);
@@ -606,7 +1369,7 @@ public class MainActivity extends Activity {
     }
 
     private int altoElegido() {
-        int posicion = selectorTamano.getSelectedItemPosition();
+        int posicion = indiceTamano;
         if (posicion >= 1 && posicion <= 3) {
             return 16;
         }
@@ -617,7 +1380,7 @@ public class MainActivity extends Activity {
     }
 
     private int anchoPanelElegido() {
-        int posicion = selectorTamano.getSelectedItemPosition();
+        int posicion = indiceTamano;
         if (posicion == 0) {
             return tamanoDetectado ? anchoDetectado : 64;
         }
@@ -625,7 +1388,7 @@ public class MainActivity extends Activity {
     }
 
     private int altoPanelElegido() {
-        int posicion = selectorTamano.getSelectedItemPosition();
+        int posicion = indiceTamano;
         if (posicion == 0) {
             return tamanoDetectado ? altoPanelDetectado : 16;
         }
@@ -637,9 +1400,7 @@ public class MainActivity extends Activity {
             return;
         }
         String texto = limpiarTexto(campoTexto.getText().toString());
-        int indiceColor = acotar(selectorColor.getSelectedItemPosition(), VALORES_COLOR.length - 1);
-        int efecto = VALORES_EFECTO[acotar(selectorEfecto.getSelectedItemPosition(),
-                VALORES_EFECTO.length - 1)];
+        int efecto = VALORES_EFECTO[acotar(indiceEfecto, VALORES_EFECTO.length - 1)];
         vistaPrevia.mostrar(texto, VALORES_COLOR[indiceColor], efecto,
                 barraVelocidad.getProgress(), anchoPanelElegido(), altoPanelElegido(),
                 altoElegido());
@@ -662,7 +1423,7 @@ public class MainActivity extends Activity {
             nota.append(" ").append(vistaPrevia.sustituidos())
                     .append(" carácter(es) saldrán como «?».");
         }
-        if (!tamanoDetectado && selectorTamano.getSelectedItemPosition() == 0) {
+        if (!tamanoDetectado && indiceTamano == 0) {
             nota.append(" Tamaño supuesto 64×16 hasta conectar.");
         }
         notaVistaPrevia.setText(nota.toString());
@@ -877,11 +1638,15 @@ public class MainActivity extends Activity {
     // FA02/FA03 en cualquier servicio (el servicio puede ser 000000fa).
 
     private void programar(Runnable tarea, long esperaMs) {
-        temporizadores.add(tarea);
-        principal.postDelayed(() -> {
-            temporizadores.remove(tarea);
+        // Se guarda el envoltorio posteado para que cancelarTemporizadores
+        // lo retire de verdad (antes cancelaba la tarea original: no hacía nada).
+        final Runnable[] envoltorio = new Runnable[1];
+        envoltorio[0] = () -> {
+            temporizadores.remove(envoltorio[0]);
             tarea.run();
-        }, esperaMs);
+        };
+        temporizadores.add(envoltorio[0]);
+        principal.postDelayed(envoltorio[0], esperaMs);
     }
 
     private void cancelarTemporizadores() {
@@ -1015,7 +1780,12 @@ public class MainActivity extends Activity {
     }
 
     private void desconectarAMano() {
+        pararLista(null);
         pararTodo = true;
+        generacionLista++;
+        if (temporizadorLista != null) {
+            principal.removeCallbacks(temporizadorLista);
+        }
         generacion++;
         generacionEscaneo++;
         cancelarTemporizadores();
@@ -1131,6 +1901,7 @@ public class MainActivity extends Activity {
                     falloConexion(miGeneracion, pasoConexion, estadoConexion,
                             "el panel cortó la conexión");
                 } else if (estabaConectado) {
+                    pararLista(null);
                     limpiarGatt(false);
                     if (episodiosReconectar < 3 && dispositivoObjetivo != null) {
                         episodiosReconectar++;
@@ -1509,7 +2280,7 @@ public class MainActivity extends Activity {
         int diaSemana = ahora.get(Calendar.DAY_OF_WEEK);
         int lunes1 = diaSemana == Calendar.SUNDAY ? 7 : diaSemana - 1;
         byte[] comando = Protocolo.reloj(
-                selectorReloj.getSelectedItemPosition(), true, casillaFecha.isChecked(),
+                indiceReloj, true, casillaFecha.isChecked(),
                 ahora.get(Calendar.YEAR), ahora.get(Calendar.MONTH) + 1,
                 ahora.get(Calendar.DAY_OF_MONTH), lunes1);
         enviarComando(comando, "Reloj puesto en el panel");
@@ -1551,14 +2322,16 @@ public class MainActivity extends Activity {
                 tamanoDetectado = false;
                 ponerEstado("Panel conectado, pero no dijo su tamaño. "
                         + "Se supondrá 64×16; si el texto sale a mitad, repetido o "
-                        + "torcido, cambia el tamaño en la lista de abajo.");
+                        + "torcido, cambia el tamaño en Ajustes.");
             }
             actualizarIndicador();
             principal.post(this::actualizarVistaPrevia);
+            principal.post(this::ajustarDibujoAlPanel);
             if (panelProtegido) {
                 principal.post(this::pedirContrasena);
             } else {
                 enviarComandoYEsperar(Protocolo.brillo(barraBrillo.getProgress()));
+                aplicarExtrasAlConectar();
             }
         });
     }
@@ -1591,6 +2364,7 @@ public class MainActivity extends Activity {
                             ponerEstado("Contraseña aceptada. Panel listo.");
                             enviarComandoYEsperar(
                                     Protocolo.brillo(barraBrillo.getProgress()));
+                            aplicarExtrasAlConectar();
                         } else {
                             ponerEstado("El panel no aceptó esa contraseña (código "
                                     + codigo + "). Prueba la de fábrica 123456 o la "
@@ -1610,6 +2384,7 @@ public class MainActivity extends Activity {
         if (!exigirConexion()) {
             return;
         }
+        pararLista(null);
         String texto = limpiarTexto(campoTexto.getText().toString());
         if (texto.isEmpty()) {
             avisar("Escribe primero el texto");
@@ -1619,7 +2394,7 @@ public class MainActivity extends Activity {
             avisar("El texto es muy largo: máximo 100 caracteres");
             return;
         }
-        int ranura = selectorRanura.getSelectedItemPosition();
+        int ranura = ranuraEnviar;
         if (ranura > 0) {
             confirmarGuardarEnRanura(texto, ranura,
                     () -> enviarTextoConfirmado(texto, ranura));
@@ -1658,10 +2433,7 @@ public class MainActivity extends Activity {
             return;
         }
         guardarPreferencias();
-        int efecto = VALORES_EFECTO[acotar(selectorEfecto.getSelectedItemPosition(),
-                VALORES_EFECTO.length - 1)];
-        int indiceColor = acotar(selectorColor.getSelectedItemPosition(),
-                VALORES_COLOR.length - 1);
+        int efecto = VALORES_EFECTO[acotar(indiceEfecto, VALORES_EFECTO.length - 1)];
         int color = VALORES_COLOR[indiceColor];
         int arcoiris = indiceColor == 9 ? 1 : 0;
         int[] colores = indiceColor == 8 ? Protocolo.coloresArcoiris(texto.length()) : null;
@@ -1719,12 +2491,14 @@ public class MainActivity extends Activity {
             botonesMensaje[i - 1].setContentDescription(
                     "Mostrar ahora el mensaje " + i + ": " + texto);
         }
+        refrescarLista();
     }
 
     private void mostrarMensajeGuardado(int numero) {
         if (!exigirConexion()) {
             return;
         }
+        pararLista(null);
         String texto = Mensajes.leer(almacenMensajes, numero);
         campoTexto.setText(texto);
         enviarTextoConfirmado(texto, 0);
@@ -1734,6 +2508,7 @@ public class MainActivity extends Activity {
         if (!exigirConexion()) {
             return;
         }
+        pararLista(null);
         String texto = Mensajes.leer(almacenMensajes, numero);
         confirmarGuardarEnRanura(texto, numero,
                 () -> enviarTextoConfirmado(texto, numero));
@@ -1752,7 +2527,7 @@ public class MainActivity extends Activity {
                     + "/" + Mensajes.MAX_CARACTERES);
             String aviso = Mensajes.avisoLongitud(limpio, anchoPanelElegido(),
                     altoElegido(),
-                    VALORES_EFECTO[selectorEfecto.getSelectedItemPosition()]
+                    VALORES_EFECTO[indiceEfecto]
                             == Protocolo.EFECTO_FIJO);
             if (aviso != null) {
                 texto.append("\n").append(aviso);
@@ -1786,7 +2561,7 @@ public class MainActivity extends Activity {
                         refrescarMensajes();
                         ponerEstado("Mensaje " + numero + " guardado en la app. "
                                 + "Para dejarlo en el botón del control, toca "
-                                + "«Guardar en ranura " + numero + "» con el panel conectado.");
+                                + "«Ranura " + numero + "» con el panel conectado.");
                     } catch (IllegalArgumentException e) {
                         avisar(e.getMessage());
                     }
@@ -1798,4 +2573,552 @@ public class MainActivity extends Activity {
                 .setNegativeButton("Cancelar", null)
                 .show();
     }
+    // ---------- Lista en bucle (1.3) ----------
+
+    private void alternarEnLista(int numero) {
+        if (lista.sonando()) {
+            pararLista("Lista parada: cambiaste los mensajes de la lista.");
+        }
+        boolean dentro = lista.alternar(numero);
+        guardarPreferencias();
+        refrescarLista();
+        ponerEstado(dentro
+                ? "Mensaje " + numero + " añadido a la lista (posición "
+                  + lista.posicionDe(numero) + ")."
+                : "Mensaje " + numero + " fuera de la lista.");
+    }
+
+    private void refrescarLista() {
+        if (etiquetaLista == null) {
+            return;
+        }
+        principal.post(() -> {
+            for (int i = 1; i <= Mensajes.TOTAL; i++) {
+                int posicion = lista.posicionDe(i);
+                botonesEnLista[i - 1].setText(posicion > 0
+                        ? "En lista · " + posicion : "En lista");
+                pintarChip(botonesEnLista[i - 1], posicion > 0);
+            }
+            if (lista.sonando()) {
+                int actual = lista.actual();
+                etiquetaLista.setText((lista.pausada() ? "⏸ Pausada" : "▶ Sonando")
+                        + ": mensaje " + actual + " «"
+                        + Mensajes.leer(almacenMensajes, actual) + "» ("
+                        + lista.posicionDe(actual) + " de " + lista.total()
+                        + ", cada " + lista.segundos() + " s)");
+            } else if (lista.vacia()) {
+                etiquetaLista.setText("La lista está vacía: marca mensajes con "
+                        + "«En lista».");
+            } else {
+                StringBuilder sb = new StringBuilder("En la lista, en orden: ");
+                java.util.List<Integer> orden = lista.orden();
+                for (int i = 0; i < orden.size(); i++) {
+                    if (i > 0) {
+                        sb.append(" → ");
+                    }
+                    sb.append(orden.get(i)).append(" «")
+                            .append(Mensajes.leer(almacenMensajes, orden.get(i)))
+                            .append("»");
+                }
+                etiquetaLista.setText(sb.toString());
+            }
+            botonListaIniciar.setEnabled(!lista.sonando() && !lista.vacia());
+            botonListaPausar.setEnabled(lista.sonando());
+            botonListaPausar.setText(lista.pausada() ? "Seguir" : "Pausar");
+            botonListaParar.setEnabled(lista.sonando());
+        });
+    }
+
+    private void iniciarLista() {
+        if (!exigirConexion()) {
+            return;
+        }
+        if (lista.vacia()) {
+            avisar("Marca primero algún mensaje con «En lista»");
+            return;
+        }
+        if (envioEnCurso) {
+            avisar("Espera a que termine el envío anterior");
+            return;
+        }
+        generacionLista++;
+        lista.iniciar();
+        refrescarLista();
+        enviarActualLista();
+    }
+
+    private void enviarActualLista() {
+        if (envioEnCurso) {
+            // Pausar/seguir rápido durante un envío: esperar y reintentar.
+            final int generacionEspera = generacionLista;
+            principal.postDelayed(() -> {
+                if (generacionEspera == generacionLista && lista.sonando()
+                        && !lista.pausada()) {
+                    enviarActualLista();
+                }
+            }, 800);
+            return;
+        }
+        final int miGeneracion = generacionLista;
+        final int numero = lista.actual();
+        if (numero < 0 || !conectado) {
+            pararLista("Lista parada: el panel no está conectado.");
+            return;
+        }
+        final String texto = Mensajes.leer(almacenMensajes, numero);
+        int efecto = VALORES_EFECTO[acotar(indiceEfecto, VALORES_EFECTO.length - 1)];
+        int color = VALORES_COLOR[acotar(indiceColor, VALORES_COLOR.length - 1)];
+        int arcoiris = indiceColor == 9 ? 1 : 0;
+        int[] colores = indiceColor == 8 ? Protocolo.coloresArcoiris(texto.length()) : null;
+        int fondo = casillaFondo.isChecked() ? 0xFF0000 : -1;
+        boolean espejo = casillaEspejo.isChecked();
+        int velocidad = barraVelocidad.getProgress();
+        int alto = altoElegido();
+        envioEnCurso = true;
+        ponerEstado("Lista en bucle: mensaje " + numero + " «" + texto + "» ("
+                + lista.posicionDe(numero) + " de " + lista.total() + ").");
+        refrescarLista();
+        encolar(() -> {
+            int codigo;
+            try {
+                Protocolo.TextoCodificado codificado = Protocolo.codificarTexto(
+                        texto, efecto, velocidad, color, alto, 0,
+                        arcoiris, colores, fondo, espejo);
+                codigo = enviarVentanas(codificado.ventanas, 8);
+            } catch (IllegalArgumentException e) {
+                codigo = -2;
+            }
+            envioEnCurso = false;
+            final int codigoFinal = codigo;
+            principal.post(() -> {
+                if (miGeneracion != generacionLista || !lista.sonando()) {
+                    return;
+                }
+                if (codigoFinal != 3 && codigoFinal != 1) {
+                    pararLista("Lista parada: el panel no confirmó el mensaje "
+                            + numero + " (código " + codigoFinal + ").");
+                    return;
+                }
+                if (lista.pausada()) {
+                    refrescarLista();
+                    return;
+                }
+                programarSiguienteLista(miGeneracion);
+            });
+        });
+    }
+
+    private void programarSiguienteLista(int miGeneracion) {
+        if (temporizadorLista != null) {
+            principal.removeCallbacks(temporizadorLista);
+        }
+        temporizadorLista = () -> {
+            if (miGeneracion != generacionLista || !lista.sonando()
+                    || lista.pausada()) {
+                return;
+            }
+            if (!conectado) {
+                pararLista("Lista parada: se cayó la conexión.");
+                return;
+            }
+            lista.siguiente();
+            enviarActualLista();
+        };
+        principal.postDelayed(temporizadorLista, lista.segundos() * 1000L);
+    }
+
+    private void pausarOSeguirLista() {
+        if (!lista.sonando()) {
+            return;
+        }
+        if (lista.pausada()) {
+            if (!exigirConexion()) {
+                return;
+            }
+            lista.seguir();
+            refrescarLista();
+            enviarActualLista();
+        } else {
+            lista.pausar();
+            generacionLista++;
+            if (temporizadorLista != null) {
+                principal.removeCallbacks(temporizadorLista);
+            }
+            ponerEstado("Lista pausada en el mensaje " + lista.actual()
+                    + ". Toca «Seguir» para continuar.");
+            refrescarLista();
+        }
+    }
+
+    /** Para la lista limpio. motivo null = sin tocar el mensaje de estado. */
+    private void pararLista(String motivo) {
+        boolean sonaba = lista != null && lista.sonando();
+        generacionLista++;
+        if (temporizadorLista != null) {
+            principal.removeCallbacks(temporizadorLista);
+            temporizadorLista = null;
+        }
+        if (lista != null) {
+            lista.parar();
+        }
+        if (sonaba && motivo != null) {
+            ponerEstado(motivo);
+        }
+        refrescarLista();
+    }
+
+    // ---------- Crear: imagen, GIF y dibujo (1.3) ----------
+
+    private void elegirImagen() {
+        Intent intento = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intento.addCategory(Intent.CATEGORY_OPENABLE);
+        intento.setType("image/*");
+        try {
+            startActivityForResult(intento, CODIGO_IMAGEN);
+        } catch (Exception e) {
+            avisar("No hay selector de archivos en este teléfono");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int codigo, int resultado, Intent datos) {
+        super.onActivityResult(codigo, resultado, datos);
+        if (codigo != CODIGO_IMAGEN || resultado != RESULT_OK
+                || datos == null || datos.getData() == null) {
+            return;
+        }
+        final Uri uri = datos.getData();
+        ponerEstado("Leyendo la imagen elegida…");
+        new Thread(() -> {
+            try {
+                byte[] bytes;
+                try (InputStream entrada = getContentResolver().openInputStream(uri);
+                     ByteArrayOutputStream salida = new ByteArrayOutputStream()) {
+                    if (entrada == null) {
+                        throw new IllegalStateException("No se pudo abrir");
+                    }
+                    byte[] bufer = new byte[16384];
+                    int leidos;
+                    while ((leidos = entrada.read(bufer)) > 0) {
+                        salida.write(bufer, 0, leidos);
+                        if (salida.size() > 3 * 1024 * 1024) {
+                            throw new IllegalStateException(
+                                    "La imagen pasa de 3 MB: elige una más pequeña");
+                        }
+                    }
+                    bytes = salida.toByteArray();
+                }
+                principal.post(() -> procesarImagenElegida(bytes));
+            } catch (Exception e) {
+                ponerEstado("No se pudo leer la imagen: " + e.getMessage());
+            }
+        }).start();
+    }
+
+    private void procesarImagenElegida(byte[] bytes) {
+        int anchoPanel = anchoPanelElegido();
+        int altoPanel = altoPanelElegido();
+        gifBytes = null;
+        imagenPixeles = null;
+        if (ImagenPanel.esGif(bytes) && bytes.length > 10) {
+            gifAncho = (bytes[6] & 0xFF) | ((bytes[7] & 0xFF) << 8);
+            gifAlto = (bytes[8] & 0xFF) | ((bytes[9] & 0xFF) << 8);
+            gifBytes = bytes;
+        }
+        Bitmap mapa = decodificarReducido(bytes, 512);
+        if (mapa == null) {
+            ponerEstado("Ese archivo no se pudo decodificar como imagen.");
+            gifBytes = null;
+            return;
+        }
+        mapa = aplicarRotacionExif(mapa, bytes);
+        int[] pixeles = new int[mapa.getWidth() * mapa.getHeight()];
+        mapa.getPixels(pixeles, 0, mapa.getWidth(), 0, 0,
+                mapa.getWidth(), mapa.getHeight());
+        imagenPixeles = ImagenPanel.convertir(pixeles, mapa.getWidth(),
+                mapa.getHeight(), anchoPanel, altoPanel);
+        imagenAncho = anchoPanel;
+        imagenAlto = altoPanel;
+        vistaPreviaCrear.mostrarPixeles(imagenPixeles, anchoPanel, altoPanel);
+        if (gifBytes != null && gifAncho == anchoPanel && gifAlto == altoPanel
+                && bytes.length > 256 * 1024) {
+            notaCrear.setText("GIF animado de " + gifAncho + "×" + gifAlto
+                    + " pero pesa " + (bytes.length / 1024) + " KB: demasiado "
+                    + "para enviarlo tal cual con seguridad. Se enviará el "
+                    + "primer fotograma como imagen.");
+            ponerEstado("GIF demasiado grande para enviar tal cual: irá el "
+                    + "primer fotograma.");
+        } else if (gifBytes != null && gifAncho == anchoPanel && gifAlto == altoPanel) {
+            notaCrear.setText("GIF animado de " + gifAncho + "×" + gifAlto
+                    + ", justo el tamaño del panel: se enviará tal cual y el "
+                    + "panel lo animará. La previa es el primer fotograma.");
+            ponerEstado("GIF listo para enviar (" + (bytes.length / 1024) + " KB).");
+        } else if (gifBytes != null) {
+            notaCrear.setText("GIF de " + gifAncho + "×" + gifAlto + " y tu panel "
+                    + "es " + anchoPanel + "×" + altoPanel + ": se enviará el "
+                    + "primer fotograma como imagen, sin animación.");
+            ponerEstado("Imagen lista para enviar. El GIF no tiene el tamaño "
+                    + "del panel, irá el primer fotograma.");
+        } else {
+            notaCrear.setText("Foto recortada y reducida a " + anchoPanel + "×"
+                    + altoPanel + " puntos, como se ve en la previa.");
+            ponerEstado("Imagen lista para enviar.");
+        }
+    }
+
+    private Bitmap decodificarReducido(byte[] bytes, int ladoMaximo) {
+        BitmapFactory.Options opciones = new BitmapFactory.Options();
+        opciones.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opciones);
+        if (opciones.outWidth < 1 || opciones.outHeight < 1) {
+            return null;
+        }
+        int muestra = 1;
+        while (opciones.outWidth / (muestra * 2) >= ladoMaximo
+                || opciones.outHeight / (muestra * 2) >= ladoMaximo) {
+            muestra *= 2;
+        }
+        opciones.inJustDecodeBounds = false;
+        opciones.inSampleSize = muestra;
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opciones);
+    }
+
+    private Bitmap aplicarRotacionExif(Bitmap mapa, byte[] bytes) {
+        try {
+            ExifInterface exif = new ExifInterface(
+                    new java.io.ByteArrayInputStream(bytes));
+            int orientacion = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL);
+            int grados = orientacion == ExifInterface.ORIENTATION_ROTATE_90 ? 90
+                    : orientacion == ExifInterface.ORIENTATION_ROTATE_180 ? 180
+                    : orientacion == ExifInterface.ORIENTATION_ROTATE_270 ? 270 : 0;
+            if (grados == 0) {
+                return mapa;
+            }
+            Matrix matriz = new Matrix();
+            matriz.postRotate(grados);
+            return Bitmap.createBitmap(mapa, 0, 0, mapa.getWidth(),
+                    mapa.getHeight(), matriz, true);
+        } catch (Exception ignorado) {
+            return mapa;
+        }
+    }
+
+    private byte[] pngDesdePixeles(int[] pixeles, int ancho, int alto) {
+        if (pixeles == null || pixeles.length != ancho * alto) {
+            throw new IllegalArgumentException("Píxeles no coinciden con el tamaño");
+        }
+        int[] argb = new int[pixeles.length];
+        for (int i = 0; i < pixeles.length; i++) {
+            argb[i] = 0xFF000000 | pixeles[i];
+        }
+        Bitmap mapa = Bitmap.createBitmap(argb, ancho, alto,
+                Bitmap.Config.ARGB_8888);
+        ByteArrayOutputStream salida = new ByteArrayOutputStream();
+        mapa.compress(Bitmap.CompressFormat.PNG, 100, salida);
+        return salida.toByteArray();
+    }
+
+    private void enviarImagen() {
+        if (!exigirConexion()) {
+            return;
+        }
+        boolean gifUtil = gifBytes != null && gifAncho == anchoPanelElegido()
+                && gifAlto == altoPanelElegido()
+                && gifBytes.length <= 256 * 1024;
+        if (!gifUtil && imagenPixeles == null) {
+            avisar("Elige primero una imagen o un GIF");
+            return;
+        }
+        if (!gifUtil && (imagenAncho != anchoPanelElegido()
+                || imagenAlto != altoPanelElegido())) {
+            avisar("El tamaño del panel cambió desde que elegiste la imagen: "
+                    + "vuelve a elegirla");
+            ponerEstado("La imagen se preparó para " + imagenAncho + "×"
+                    + imagenAlto + " y ahora el tamaño es "
+                    + anchoPanelElegido() + "×" + altoPanelElegido()
+                    + ". Vuelve a elegirla para prepararla al tamaño nuevo.");
+            return;
+        }
+        final byte[] archivo = gifUtil ? gifBytes
+                : pngDesdePixeles(imagenPixeles, imagenAncho, imagenAlto);
+        final boolean esGif = gifUtil;
+        final String que = esGif ? "el GIF animado" : "la imagen";
+        if (ranuraCrear > 0) {
+            confirmarGuardarGenerico(que, ranuraCrear, archivo,
+                    () -> enviarBytesImagen(archivo, esGif, ranuraCrear, que));
+        } else {
+            enviarBytesImagen(archivo, esGif, 0, que);
+        }
+    }
+
+    private void enviarDibujo() {
+        if (!exigirConexion()) {
+            return;
+        }
+        if (dibujo.vacio()) {
+            avisar("Dibuja algo primero");
+            return;
+        }
+        ajustarDibujoAlPanel();
+        final byte[] archivo = pngDesdePixeles(dibujo.pixeles(),
+                dibujo.ancho(), dibujo.alto());
+        if (ranuraCrear > 0) {
+            confirmarGuardarGenerico("el dibujo", ranuraCrear, archivo,
+                    () -> enviarBytesImagen(archivo, false, ranuraCrear, "el dibujo"));
+        } else {
+            enviarBytesImagen(archivo, false, 0, "el dibujo");
+        }
+    }
+
+    private void enviarBytesImagen(byte[] archivo, boolean gif, int ranura,
+                                   String que) {
+        boolean listaSonaba = lista.sonando();
+        pararLista(null);
+        if (envioEnCurso) {
+            avisar(listaSonaba
+                    ? "Lista parada: toca otra vez para enviar"
+                    : "Espera a que termine el envío anterior");
+            return;
+        }
+        envioEnCurso = true;
+        botonEnviarImagen.setEnabled(false);
+        botonEnviarDibujo.setEnabled(false);
+        ponerEstado("Enviando " + que + " (" + Math.max(1, archivo.length / 1024)
+                + " KB)…");
+        encolar(() -> {
+            try {
+                int codigo = enviarVentanas(
+                        Protocolo.codificarImagen(archivo, gif, ranura), 15);
+                if (codigo == 3) {
+                    if (ranura == 0) {
+                        ultimoContenidoProbado = que + "|" + archivo.length
+                                + "|" + java.util.Arrays.hashCode(archivo);
+                    }
+                    ponerEstado(ranura > 0
+                            ? "Guardado en la ranura " + ranura + " y mostrado: "
+                              + que + "."
+                            : "Enviado: debe estar viéndose " + que + " en el panel.");
+                } else if (codigo == 1) {
+                    ponerEstado("El panel aceptó " + que
+                            + " pero no confirmó el final. Mira si salió.");
+                } else if (codigo == 0 || codigo == 2) {
+                    ponerEstado("El panel rechazó " + que + " (código " + codigo
+                            + "). Si tiene contraseña, desconecta y vuelve a "
+                            + "conectar para darla.");
+                } else {
+                    ponerEstado("El panel no confirmó la recepción de " + que
+                            + ". Mira si salió; si no, acércalo y reintenta.");
+                }
+            } finally {
+                envioEnCurso = false;
+                principal.post(() -> {
+                    botonEnviarImagen.setEnabled(true);
+                    botonEnviarDibujo.setEnabled(true);
+                });
+            }
+        });
+    }
+
+    private void confirmarGuardarGenerico(String que, int ranura, byte[] archivo,
+                                          Runnable alConfirmar) {
+        boolean probado = ultimoContenidoProbado.equals(que + "|" + archivo.length
+                + "|" + java.util.Arrays.hashCode(archivo));
+        new AlertDialog.Builder(this)
+                .setTitle("Guardar en la ranura " + ranura)
+                .setMessage("Vas a guardar " + que + " en la ranura " + ranura
+                        + " del panel, para llamarlo con el botón " + ranura
+                        + " del control. Sobrescribe lo que hubiera ahí y no se "
+                        + "puede deshacer desde esta app.\n\n"
+                        + "Aviso del proyecto de código abierto: guardar en "
+                        + "ranuras con datos dañados puede dejar el panel "
+                        + "reiniciándose en bucle. Lo recomendado es enviar "
+                        + "primero SIN guardar y comprobar que sale bien."
+                        + "\n\n¿Guardar de verdad?")
+                .setPositiveButton("Sí, guardar", (d, w) -> alConfirmar.run())
+                .setNegativeButton("No", null)
+                .show();
+    }
+
+    private void guardarDibujo() {
+        preferencias.edit().putString("dibujo_guardado", dibujo.aTexto()).apply();
+    }
+
+    private void ajustarDibujoAlPanel() {
+        int ancho = anchoPanelElegido();
+        int alto = altoPanelElegido();
+        if (dibujo.ancho() != ancho || dibujo.alto() != alto) {
+            boolean pierde = false;
+            for (int y = 0; y < dibujo.alto() && !pierde; y++) {
+                for (int x = 0; x < dibujo.ancho(); x++) {
+                    if ((x >= ancho || y >= alto) && dibujo.colorEn(x, y) != 0) {
+                        pierde = true;
+                        break;
+                    }
+                }
+            }
+            dibujo.redimensionar(ancho, alto);
+            if (pierde) {
+                ponerEstado("Ojo: el dibujo se recortó a " + ancho + "×" + alto
+                        + " (tamaño del panel) y se perdió lo que quedaba fuera.");
+            }
+            vistaDibujo.refrescar();
+            guardarDibujo();
+        }
+    }
+
+    // ---------- Ajustes nuevos (1.3) ----------
+
+    private void olvidarPanel() {
+        String nombre = preferencias.getString("nombre_panel", null);
+        if (nombre == null
+                && preferencias.getString("direccion_panel", null) == null) {
+            avisar("No hay ningún panel guardado");
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Olvidar panel guardado")
+                .setMessage("La app dejará de conectar sola con «"
+                        + (nombre != null ? nombre : "el panel guardado")
+                        + "». Podrás buscarlo y conectarlo a mano cuando quieras, "
+                        + "y al conectar se volverá a guardar.")
+                .setPositiveButton("Olvidar", (d, w) -> {
+                    // Cortar conexión/reconexión pendiente para que no se
+                    // vuelva a guardar la dirección al reconectar solo.
+                    if (conectado || conexionEnCurso || buscando) {
+                        desconectarAMano();
+                    }
+                    preferencias.edit().remove("direccion_panel")
+                            .remove("nombre_panel").apply();
+                    ponerEstado("Panel olvidado. Toca «Buscar panel» para "
+                            + "conectar a mano.");
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    /**
+     * Tras conectar (y ya con la contraseña dada si la había): orientación
+     * 180 si está activada y texto al conectar solo si su interruptor está
+     * encendido (por defecto apagado). Hilo de la cola.
+     */
+    private void aplicarExtrasAlConectar() {
+        if (casillaOrientacion.isChecked()) {
+            enviarComandoYEsperar(Protocolo.orientacion(2));
+            preferencias.edit().putBoolean("orientacion_hubo", true).apply();
+        } else if (preferencias.getBoolean("orientacion_hubo", false)) {
+            // El panel puede recordar el giro tras apagar: deshacerlo una vez.
+            enviarComandoYEsperar(Protocolo.orientacion(0));
+            preferencias.edit().putBoolean("orientacion_hubo", false).apply();
+        }
+        if (casillaEnviarAlConectar.isChecked()) {
+            principal.post(() -> {
+                String texto = limpiarTexto(campoTexto.getText().toString());
+                if (conectado && !texto.isEmpty() && !envioEnCurso) {
+                    enviarTextoConfirmado(texto, 0);
+                }
+            });
+        }
+    }
+
 }

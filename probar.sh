@@ -18,6 +18,7 @@ if [ ! -f "$JUNIT" ]; then
       "https://repo1.maven.org/maven2/org/junit/platform/junit-platform-console-standalone/1.10.2/junit-platform-console-standalone-1.10.2.jar"
   fi
 fi
+rm -rf build/test-classes
 mkdir -p build/test-classes
 javac -encoding UTF-8 -cp "$JUNIT" \
   -d build/test-classes \
@@ -25,11 +26,11 @@ javac -encoding UTF-8 -cp "$JUNIT" \
   app/src/main/java/zorvanx/panelled/Fuente.java \
   app/src/main/java/zorvanx/panelled/Mensajes.java \
   app/src/main/java/zorvanx/panelled/MatrizTexto.java \
-  app/src/test/java/zorvanx/panelled/ProtocoloTest.java \
-  app/src/test/java/zorvanx/panelled/MensajesTest.java \
-  app/src/test/java/zorvanx/panelled/MatrizTextoTest.java
+  app/src/main/java/zorvanx/panelled/ListaReproduccion.java \
+  app/src/main/java/zorvanx/panelled/Dibujo.java \
+  app/src/main/java/zorvanx/panelled/ImagenPanel.java \
+  app/src/test/java/zorvanx/panelled/*.java
+# Todo el paquete de tests: ninguno se queda fuera en silencio.
 java -jar "$JUNIT" execute \
   --class-path build/test-classes \
-  --select-class zorvanx.panelled.ProtocoloTest \
-  --select-class zorvanx.panelled.MensajesTest \
-  --select-class zorvanx.panelled.MatrizTextoTest
+  --select-package zorvanx.panelled

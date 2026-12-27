@@ -1,68 +1,141 @@
 #!/usr/bin/env bash
-# Prueba de humo en emulador: instala la app, la abre, concede permisos
-# Bluetooth, captura la pantalla inicial, toca «Buscar panel», captura de
-# nuevo y falla si la app se cae (FATAL EXCEPTION de zorvanx.panelled).
-# El emulador NO tiene el panel real ni Bluetooth de MIUI: esto solo prueba
-# que la app abre y su interfaz responde.
+# Prueba de humo en emulador (1.3): instala la app, la abre, concede
+# permisos Bluetooth, recorre las 4 pestañas (Mensaje, Guardados, Crear,
+# Ajustes) con captura y dump por pestaña, toca «Buscar panel» y la
+# rejilla de dibujo, y falla si la app se cae en cualquier paso.
+# El emulador NO tiene el panel real ni Bluetooth de MIUI: esto solo
+# prueba que la app abre y su interfaz responde.
 set -euo pipefail
 
 PAQUETE="zorvanx.panelled"
 mkdir -p capturas
 
-APK=$(ls build/PanelLED-Carro-*.apk | head -1)
+APK=$(ls build/PanelLED-Carro-*.apk | sort -V | tail -1)
 echo "Instalando $APK"
 adb install -r "$APK"
+adb shell pm clear "$PAQUETE" >/dev/null || true
 
-# Permisos Bluetooth de Android 12+ (en el emulador API 34 aplican estos).
 adb shell pm grant "$PAQUETE" android.permission.BLUETOOTH_SCAN || true
 adb shell pm grant "$PAQUETE" android.permission.BLUETOOTH_CONNECT || true
 
+# Bluetooth encendido o «Buscar panel» abriría Ajustes del sistema.
+adb shell svc bluetooth enable >/dev/null 2>&1 || true
+sleep 2
 adb logcat -c || true
 adb shell am start -n "$PAQUETE/.MainActivity"
 sleep 4
 
-adb exec-out screencap -p > capturas/01-inicio.png
-adb shell uiautomator dump /sdcard/ui-inicio.xml >/dev/null
-adb pull /sdcard/ui-inicio.xml capturas/ui-inicio.xml >/dev/null
-
-if ! adb shell pidof "$PAQUETE" >/dev/null; then
+PID_INICIAL=$(adb shell pidof "$PAQUETE" | tr -d '\r' || true)
+if [ -z "$PID_INICIAL" ]; then
   echo "ERROR: la app no está en ejecución tras abrirla"
   adb logcat -d > capturas/logcat.txt || true
   exit 1
 fi
+echo "PID inicial: $PID_INICIAL"
 
-# Tocar «Buscar panel» buscando su centro en la jerarquía UI.
-COORD=$(python3 - <<'PY'
-import re
-xml = open("capturas/ui-inicio.xml", encoding="utf-8").read()
-m = re.search(r'text="Buscar panel"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', xml)
-if not m:
-    m = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*text="Buscar panel"', xml)
-if m:
-    x1, y1, x2, y2 = map(int, m.groups())
-    print((x1 + x2) // 2, (y1 + y2) // 2)
-PY
-)
-if [ -n "$COORD" ]; then
-  echo "Tocando «Buscar panel» en $COORD"
-  adb shell input tap $COORD
-  sleep 5
+volcar_ui() {
+  for intento in 1 2 3; do
+    if adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; then
+      adb pull /sdcard/ui.xml "capturas/$1.xml" >/dev/null
+      return 0
+    fi
+    sleep 2
+  done
+  echo "ERROR: no se pudo volcar la jerarquía UI ($1)"
+  return 1
+}
+
+capturar() {
+  adb exec-out screencap -p > "capturas/$1.png"
+  volcar_ui "$1"
+}
+
+comprobar_viva() {
+  local pid
+  pid=$(adb shell pidof "$PAQUETE" | tr -d '\r' || true)
+  adb logcat -d > capturas/logcat.txt || true
+  if [ "$pid" != "$PID_INICIAL" ]; then
+    echo "ERROR: la app murió o se relanzó en el paso: $1 (pid $pid != $PID_INICIAL)"
+    grep -A 15 "FATAL EXCEPTION" capturas/logcat.txt | head -30 || true
+    exit 1
+  fi
+  if grep -q "FATAL EXCEPTION" capturas/logcat.txt \
+      && grep -q "$PAQUETE" capturas/logcat.txt; then
+    echo "ERROR: FATAL EXCEPTION en el paso: $1"
+    grep -A 15 "FATAL EXCEPTION" capturas/logcat.txt | head -30 || true
+    exit 1
+  fi
+  if grep -q "ANR in $PAQUETE" capturas/logcat.txt; then
+    echo "ERROR: ANR en el paso: $1"
+    exit 1
+  fi
+}
+
+tocar() {
+  local coord
+  if ! coord=$(python3 .github/scripts/ui.py "$1" "$2" "$3"); then
+    echo "ERROR: no se encontró «$4» en la jerarquía UI ($1)"
+    exit 1
+  fi
+  echo "Tocando «$4» en $coord"
+  adb shell input tap $coord
+  sleep 2
+}
+
+verificar() {
+  if ! python3 .github/scripts/ui.py "$1" contiene "$2"; then
+    echo "ERROR: no aparece «$2» en $1"
+    exit 1
+  fi
+  echo "OK: aparece «$2»"
+}
+
+capturar 01-pestana-mensaje
+verificar capturas/01-pestana-mensaje.xml "Panel LED Carro"
+verificar capturas/01-pestana-mensaje.xml "Buscar panel"
+verificar capturas/01-pestana-mensaje.xml "Enviar texto al panel"
+comprobar_viva "inicio"
+
+tocar capturas/01-pestana-mensaje.xml desc \
+  "Buscar el panel LED por Bluetooth" "Buscar panel"
+sleep 3
+capturar 02-tras-buscar
+comprobar_viva "buscar panel"
+
+tocar capturas/02-tras-buscar.xml desc "Pestaña Guardados" "Guardados"
+capturar 03-pestana-guardados
+verificar capturas/03-pestana-guardados.xml "Lista en bucle"
+verificar capturas/03-pestana-guardados.xml "Mensajes guardados"
+comprobar_viva "pestaña Guardados"
+
+tocar capturas/03-pestana-guardados.xml desc "Pestaña Crear" "Crear"
+capturar 04-pestana-crear
+verificar capturas/04-pestana-crear.xml "Imagen o GIF"
+verificar capturas/04-pestana-crear.xml "Dibujar"
+adb shell input swipe 540 1800 540 700 300
+sleep 1
+capturar 05-crear-dibujo
+if coord=$(python3 .github/scripts/ui.py capturas/05-crear-dibujo.xml desc \
+    "Rejilla para dibujar en el panel LED"); then
+  echo "Tocando la rejilla de dibujo en $coord"
+  adb shell input tap $coord
+  sleep 1
+  capturar 06-tras-dibujar
 else
-  echo "AVISO: no se encontró el botón «Buscar panel» en la jerarquía UI"
+  echo "AVISO: la rejilla no apareció en el dump tras desplazar"
 fi
+comprobar_viva "pestaña Crear"
 
-adb exec-out screencap -p > capturas/02-tras-buscar.png
-adb shell uiautomator dump /sdcard/ui-tras-buscar.xml >/dev/null
-adb pull /sdcard/ui-tras-buscar.xml capturas/ui-tras-buscar.xml >/dev/null
+volcar_ui 06b-antes-ajustes
+tocar capturas/06b-antes-ajustes.xml desc "Pestaña Ajustes" "Ajustes"
+capturar 07-pestana-ajustes
+verificar capturas/07-pestana-ajustes.xml "Tamaño del panel"
+verificar capturas/07-pestana-ajustes.xml "Olvidar panel guardado"
+comprobar_viva "pestaña Ajustes"
+
+tocar capturas/07-pestana-ajustes.xml desc "Pestaña Mensaje" "Mensaje"
+capturar 08-vuelta-mensaje
+comprobar_viva "vuelta a Mensaje"
+
 adb logcat -d > capturas/logcat.txt || true
-
-if grep -q "FATAL EXCEPTION" capturas/logcat.txt && grep -q "$PAQUETE" capturas/logcat.txt; then
-  echo "ERROR: la app se cayó (FATAL EXCEPTION)"
-  grep -A 15 "FATAL EXCEPTION" capturas/logcat.txt | head -30
-  exit 1
-fi
-if ! adb shell pidof "$PAQUETE" >/dev/null; then
-  echo "ERROR: la app dejó de estar en ejecución"
-  exit 1
-fi
-echo "OK: la app abre, responde a «Buscar panel» y no se cae en el emulador."
+echo "OK: la app abre, recorre las 4 pestañas, busca panel, dibuja y no se cae."

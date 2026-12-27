@@ -26,6 +26,7 @@ final class VistaPreviaPanel extends View {
     private final Paint pincelFondo = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pincelApagado = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pincelEncendido = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pincelBrillo = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rectangulo = new RectF();
     private final Handler temporizador = new Handler(Looper.getMainLooper());
 
@@ -39,6 +40,7 @@ final class VistaPreviaPanel extends View {
     private int velocidad = 80;
     private int xInicioTexto = 0;
     private boolean pausada = false;
+    private int[] pixelesImagen = null; // modo imagen/dibujo: 0xRRGGBB por punto
 
     private final Runnable paso = new Runnable() {
         @Override
@@ -65,8 +67,8 @@ final class VistaPreviaPanel extends View {
 
     VistaPreviaPanel(Context contexto) {
         super(contexto);
-        pincelFondo.setColor(Color.rgb(10, 10, 10));
-        pincelApagado.setColor(Color.rgb(38, 38, 38));
+        pincelFondo.setColor(Color.rgb(5, 7, 10));
+        pincelApagado.setColor(Color.rgb(28, 37, 49));
         pincelEncendido.setColor(Color.RED);
         setOnClickListener(v -> {
             pausada = !pausada;
@@ -81,6 +83,7 @@ final class VistaPreviaPanel extends View {
      */
     void mostrar(String texto, int colorRgb, int efecto, int velocidad,
                  int anchoPanel, int altoPanel, int altoGlifo) {
+        pixelesImagen = null;
         boolean cambiaTamano = anchoPanel != this.anchoPanel
                 || altoPanel != this.altoPanel;
         boolean mismoTexto = texto.equals(ultimoTexto)
@@ -112,6 +115,22 @@ final class VistaPreviaPanel extends View {
         invalidate();
     }
 
+    /** Muestra una imagen/dibujo ya convertido a puntos del panel. */
+    void mostrarPixeles(int[] pixeles, int anchoPanel, int altoPanel) {
+        boolean cambiaTamano = anchoPanel != this.anchoPanel
+                || altoPanel != this.altoPanel;
+        this.anchoPanel = anchoPanel;
+        this.altoPanel = altoPanel;
+        this.pixelesImagen = pixeles;
+        temporizador.removeCallbacks(paso);
+        if (cambiaTamano) {
+            requestLayout();
+        }
+        setContentDescription("Vista previa de la imagen en el panel "
+                + altoPanel + " por " + anchoPanel);
+        invalidate();
+    }
+
     /** Solo cambia el ritmo de la animación, sin recomponer el texto. */
     void setVelocidad(int velocidad) {
         this.velocidad = Math.max(0, Math.min(100, velocidad));
@@ -135,7 +154,7 @@ final class VistaPreviaPanel extends View {
     }
 
     private boolean debeAnimar() {
-        return !pausada && !cabe() && esDesplazamiento()
+        return pixelesImagen == null && !pausada && !cabe() && esDesplazamiento()
                 && getVisibility() == VISIBLE && isAttachedToWindow();
     }
 
@@ -192,12 +211,26 @@ final class VistaPreviaPanel extends View {
         float origenY = (getHeight() - paso * altoPanel) / 2f;
         rectangulo.set(0, 0, getWidth(), getHeight());
         lienzo.drawRoundRect(rectangulo, paso, paso, pincelFondo);
-        float radio = paso * 0.36f;
+        float radio = paso * 0.38f;
         for (int y = 0; y < altoPanel; y++) {
             float centroY = origenY + paso * (y + 0.5f);
             for (int x = 0; x < anchoPanel; x++) {
-                lienzo.drawCircle(origenX + paso * (x + 0.5f), centroY, radio,
-                        ventana[y][x] ? pincelEncendido : pincelApagado);
+                float centroX = origenX + paso * (x + 0.5f);
+                int color = 0;
+                if (pixelesImagen != null) {
+                    int pos = y * anchoPanel + x;
+                    color = pos < pixelesImagen.length ? pixelesImagen[pos] : 0;
+                } else if (ventana[y][x]) {
+                    color = pincelEncendido.getColor() & 0xFFFFFF;
+                }
+                if (color == 0) {
+                    lienzo.drawCircle(centroX, centroY, radio, pincelApagado);
+                } else {
+                    pincelBrillo.setColor(0x33000000 | color);
+                    lienzo.drawCircle(centroX, centroY, radio * 1.9f, pincelBrillo);
+                    pincelEncendido.setColor(0xFF000000 | color);
+                    lienzo.drawCircle(centroX, centroY, radio, pincelEncendido);
+                }
             }
         }
     }

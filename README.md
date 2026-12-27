@@ -4,7 +4,10 @@ App Android ligera y de código abierto para programar un panel LED flexible
 tipo iPixel Color (los que se anuncian por Bluetooth como `LED_BLE_…` y
 traen control remoto con botones 1-9), sin la app oficial de ~149 MB.
 
-- APK de unos 58 KB. Sin internet, sin cuentas, sin rastreo.
+- APK de unos 105 KB. Sin internet, sin cuentas, sin rastreo.
+- Diseño oscuro tipo tablero de carro (1.3): tarjetas, pestañas
+  Mensaje / Guardados / Crear / Ajustes, iconos Lucide y vista previa
+  LED protagonista con píxeles brillantes.
 - Interfaz en español, pensada para teléfonos modestos (Android 8 o más nuevo).
 
 ## Qué hace
@@ -26,10 +29,24 @@ traen control remoto con botones 1-9), sin la app oficial de ~149 MB.
   Día/Noche/Apagar.
 - Conexión con reintentos automáticos (hasta 5) si el Bluetooth corta con
   el error 133, tan típico en MIUI; reconecta sola al último panel.
+- **Lista en bucle** (1.3): marca mensajes guardados y se muestran uno
+  tras otro en el orden marcado, con tiempo por mensaje, pausa y parada;
+  se detiene limpia si se cae la conexión.
+- **Imagen y GIF** (1.3): elige una foto y se recorta/reduce al tamaño del
+  panel con vista previa en píxeles antes de enviar. Un GIF animado se
+  envía tal cual si ya tiene el tamaño del panel (el panel lo anima); si
+  no, va su primer fotograma como imagen. Sin permiso amplio de archivos:
+  selector del sistema.
+- **Dibujar** (1.3): rejilla táctil del tamaño del panel con lápiz de
+  colores, borrador, rellenar, deshacer y limpiar; el dibujo se guarda
+  solo en la app y se envía (o se guarda en ranura con confirmación).
+- **Ajustes** (1.3): girar el panel 180°, olvidar el panel guardado,
+  niveles de brillo Día/Noche editables y enviar el texto al conectar
+  solo si activas su interruptor (apagado por defecto).
 
 ## Cómo probarla en 1 minuto
 
-1. Instala `PanelLED-Carro-1.2.apk` (Android pedirá permitir instalar apps
+1. Instala `PanelLED-Carro-1.3.apk` (Android pedirá permitir instalar apps
    de esta fuente la primera vez).
 2. Enciende el panel con USB de **5V/2A** (cargador de teléfono o del carro;
    no el puerto USB de música del carro).
@@ -59,6 +76,10 @@ inventar paquetes:
 - La fuente de puntos se generó con las funciones de pypixelcolor y
   [GNU Unifont](https://unifont-foundry.com/unifont/) (SIL OFL 1.1), con
   `herramientas/generar_fuente.py`.
+- Iconos de [Lucide](https://lucide.dev) (MIT), convertidos a vectores
+  Android en `app/src/main/res/drawable/`.
+- El marco de imagen/GIF (PNG o GIF entero en ventanas de 12 KB con CRC32)
+  también sale de pypixelcolor y está verificado byte a byte contra él.
 
 Las pruebas unitarias comparan los paquetes generados byte a byte contra
 vectores producidos ejecutando pypixelcolor en Python:
@@ -79,9 +100,10 @@ En cada push y pull request corren dos workflows:
   de la máquina de conexión GATT, incluido recuperarse sola de un 133) y
   compilación del APK.
 - **Emulador Android** (`.github/workflows/emulador.yml`): instala la app
-  en un emulador API 34, la abre, concede los permisos Bluetooth, captura
-  la pantalla inicial y tras tocar «Buscar panel», y falla si la app se
-  cae. Las capturas quedan como artefacto de la corrida.
+  en un emulador API 34, la abre, concede los permisos Bluetooth, recorre
+  las 4 pestañas con captura por pestaña, toca «Buscar panel» y la rejilla
+  de dibujo, y falla si la app se cae en cualquier paso. Las capturas
+  quedan como artefacto de la corrida.
 
 El emulador y el CI **no prueban el panel real ni el Bluetooth de MIUI**:
 no hay panel por radio ni el teléfono de verdad. Solo prueban que el
@@ -100,7 +122,7 @@ Sin Gradle ni dependencias descargadas: solo `javac`, `d8`, `aapt2`,
 
 ```bash
 export ANDROID_HOME=/ruta/al/sdk-de-android
-./compilar.sh   # deja build/PanelLED-Carro-1.2.apk
+./compilar.sh   # deja build/PanelLED-Carro-1.3.apk
 ./probar.sh     # tests JVM (descarga JUnit si no está a mano)
 ```
 

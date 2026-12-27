@@ -22,17 +22,10 @@ ANDROID_JAR="$PLATAFORMA/android.jar"
 echo "Plataforma: $PLATAFORMA"
 echo "Build-tools: $HERRAMIENTAS"
 
-rm -rf build/clases build/dex build/res-compilados
-mkdir -p build/clases build/dex build/res-compilados
+rm -rf build/clases build/dex build/res-compilados build/gen
+mkdir -p build/clases build/dex build/res-compilados build/gen
 
-echo "== Compilando Java =="
-javac -encoding UTF-8 -source 17 -target 17 -cp "$ANDROID_JAR" -d build/clases \
-  app/src/main/java/zorvanx/panelled/*.java
-
-echo "== Convirtiendo a DEX =="
-"$HERRAMIENTAS/d8" --min-api 26 --output build/dex \
-  $(find build/clases -name '*.class')
-
+# Recursos primero: aapt2 genera R.java (iconos Lucide) para compilar Java.
 echo "== Compilando recursos =="
 "$HERRAMIENTAS/aapt2" compile --dir app/src/main/res -o build/res-compilados/res.zip
 "$HERRAMIENTAS/aapt2" link \
@@ -40,7 +33,17 @@ echo "== Compilando recursos =="
   -I "$ANDROID_JAR" \
   --manifest app/src/main/AndroidManifest.xml \
   --min-sdk-version 26 --target-sdk-version 34 \
+  --java build/gen \
   build/res-compilados/res.zip
+
+echo "== Compilando Java =="
+javac -encoding UTF-8 -source 17 -target 17 -cp "$ANDROID_JAR" -d build/clases \
+  app/src/main/java/zorvanx/panelled/*.java \
+  $(find build/gen -name '*.java')
+
+echo "== Convirtiendo a DEX =="
+"$HERRAMIENTAS/d8" --min-api 26 --output build/dex \
+  $(find build/clases -name '*.class')
 
 echo "== Metiendo el DEX en el APK =="
 (cd build/dex && zip -q ../panel-sin-firmar.apk classes.dex)
@@ -59,8 +62,8 @@ fi
 "$HERRAMIENTAS/apksigner" sign \
   --ks "$CLAVE" --ks-key-alias panelled \
   --ks-pass pass:panelled-local --key-pass pass:panelled-local \
-  --out build/PanelLED-Carro-1.2.apk build/panel-alineado.apk
+  --out build/PanelLED-Carro-1.3.apk build/panel-alineado.apk
 
-"$HERRAMIENTAS/apksigner" verify --verbose build/PanelLED-Carro-1.2.apk | head -5
-ls -l build/PanelLED-Carro-1.2.apk
-echo "APK listo: build/PanelLED-Carro-1.2.apk"
+"$HERRAMIENTAS/apksigner" verify --verbose build/PanelLED-Carro-1.3.apk | head -5
+ls -l build/PanelLED-Carro-1.3.apk
+echo "APK listo: build/PanelLED-Carro-1.3.apk"
