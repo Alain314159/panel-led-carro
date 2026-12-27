@@ -402,6 +402,7 @@ public class MainActivity extends Activity {
         b.setAllCaps(false);
         b.setTextSize(15.5f);
         b.setMinHeight(dp(54));
+        b.setPadding(dp(10), dp(6), dp(10), dp(6));
         b.setStateListAnimator(null);
         if (icono != 0) {
             ponerIcono(b, icono, COLOR_TEXTO);
@@ -488,8 +489,11 @@ public class MainActivity extends Activity {
         s.setTextColor(COLOR_TEXTO);
         s.setMinHeight(dp(52));
         s.setPadding(0, dp(4), 0, dp(4));
-        s.setThumbTintList(android.content.res.ColorStateList.valueOf(COLOR_ACENTO));
-        s.setTrackTintList(android.content.res.ColorStateList.valueOf(COLOR_BORDE));
+        int[][] estados = {{android.R.attr.state_checked}, {}};
+        s.setThumbTintList(new android.content.res.ColorStateList(estados,
+                new int[]{COLOR_ACENTO, Color.rgb(124, 138, 158)}));
+        s.setTrackTintList(new android.content.res.ColorStateList(estados,
+                new int[]{Color.rgb(90, 64, 10), COLOR_BORDE}));
         return s;
     }
 
