@@ -29,6 +29,11 @@ javac -encoding UTF-8 -cp "$JUNIT" \
   app/src/main/java/zorvanx/panelled/ListaReproduccion.java \
   app/src/main/java/zorvanx/panelled/Dibujo.java \
   app/src/main/java/zorvanx/panelled/ImagenPanel.java \
+  app/src/main/java/zorvanx/panelled/CodificadorGif.java \
+  app/src/main/java/zorvanx/panelled/CompositorGifTexto.java \
+  app/src/main/java/zorvanx/panelled/Animaciones.java \
+  app/src/main/java/zorvanx/panelled/ListaMixta.java \
+  app/src/main/java/zorvanx/panelled/Plantillas.java \
   app/src/test/java/zorvanx/panelled/*.java
 # Todo el paquete de tests: ninguno se queda fuera en silencio.
 java -jar "$JUNIT" execute \

@@ -62,8 +62,8 @@ fi
 "$HERRAMIENTAS/apksigner" sign \
   --ks "$CLAVE" --ks-key-alias panelled \
   --ks-pass pass:panelled-local --key-pass pass:panelled-local \
-  --out build/PanelLED-Carro-1.3.apk build/panel-alineado.apk
+  --out build/PanelLED-Carro-1.4.apk build/panel-alineado.apk
 
-"$HERRAMIENTAS/apksigner" verify --verbose build/PanelLED-Carro-1.3.apk | head -5
-ls -l build/PanelLED-Carro-1.3.apk
-echo "APK listo: build/PanelLED-Carro-1.3.apk"
+"$HERRAMIENTAS/apksigner" verify --verbose build/PanelLED-Carro-1.4.apk | head -5
+ls -l build/PanelLED-Carro-1.4.apk
+echo "APK listo: build/PanelLED-Carro-1.4.apk"

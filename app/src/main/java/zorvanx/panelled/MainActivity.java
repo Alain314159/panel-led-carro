@@ -22,6 +22,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.drawable.GradientDrawable;
@@ -54,6 +55,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Calendar;
 import java.util.List;
 import java.util.UUID;
@@ -182,7 +185,8 @@ public class MainActivity extends Activity {
     private int brilloDia = 85;
     private int brilloNoche = 15;
     // Lista en bucle
-    private ListaReproduccion lista = new ListaReproduccion();
+    private ListaMixta lista = ListaMixta.desdeTexto("",
+            ListaReproduccion.SEGUNDOS_DEFECTO);
     private TextView etiquetaLista;
     private TextView etiquetaSegundosLista;
     private SeekBar barraSegundosLista;
@@ -208,6 +212,46 @@ public class MainActivity extends Activity {
     private byte[] gifBytes;
     private int gifAncho;
     private int gifAlto;
+    // GIF + texto (1.4)
+    private EditText campoTextoGif;
+    private Button[] chipsPlantilla;
+    private Button[] chipsAnimacion;
+    private Button[] chipsFuenteGif;
+    private Button[] chipsColorGif;
+    private Button[] chipsMovimientoGif;
+    private Button[] chipsLadoGif;
+    private Button[] chipsAnchoZona;
+    private SeekBar barraVelocidadGif;
+    private TextView etiquetaVelocidadGif;
+    private TextView notaGif;
+    private Button botonEnviarGifTexto;
+    private String animacionElegida = "taxi";
+    private String plantillaElegida = "taxi-libre";
+    private int colorTextoGif = 0xFFFF00;
+    private int indiceMovimientoGif = 1;
+    private int ladoAnimacionGif = 0;
+    private int anchoZonaGif = 32;
+    private boolean fuenteUsuarioGif = false;
+    private int[] imagenOrigenPixeles;
+    private int imagenOrigenAncho;
+    private int imagenOrigenAlto;
+    private List<int[]> gifOrigenFotogramas;
+    private int gifOrigenAncho;
+    private int gifOrigenAlto;
+    private int gifOrigenRetardoMs = 100;
+    private final Map<String, ArchivoSesion> contenidosSesion = new HashMap<>();
+    private int contadorSesion = 0;
+
+    private static final class ArchivoSesion {
+        final byte[] archivo;
+        final boolean gif;
+        final String que;
+        ArchivoSesion(byte[] archivo, boolean gif, String que) {
+            this.archivo = archivo;
+            this.gif = gif;
+            this.que = que;
+        }
+    }
     private static final int CODIGO_IMAGEN = 2;
     private SeekBar barraVelocidad;
     private TextView etiquetaVelocidad;
@@ -242,7 +286,7 @@ public class MainActivity extends Activity {
         adaptador = (gestor != null) ? gestor.getAdapter() : null;
         getWindow().setStatusBarColor(COLOR_FONDO);
         getWindow().setNavigationBarColor(Color.rgb(16, 21, 29));
-        lista = ListaReproduccion.desdeTexto(
+        lista = ListaMixta.desdeTexto(
                 preferencias.getString("lista_orden", ""),
                 preferencias.getInt("lista_segundos", ListaReproduccion.SEGUNDOS_DEFECTO));
         dibujo = Dibujo.desdeTexto(preferencias.getString("dibujo_guardado", null), 64, 16);
@@ -847,13 +891,14 @@ public class MainActivity extends Activity {
     private void construirSeccionGuardados(LinearLayout seccion) {
         LinearLayout tarjetaLista = tarjeta();
         tarjetaLista.addView(tituloTarjeta("Lista en bucle", R.drawable.ic_list_music));
-        tarjetaLista.addView(nota("Marca mensajes con «En lista» y se mostrarán "
-                + "uno tras otro, en el orden en que los marques, hasta que pares."));
+        tarjetaLista.addView(nota("Marca mensajes con «En lista» o añade GIF + texto, "
+                + "animaciones, imágenes y dibujos desde Crear: se mostrarán "
+                + "uno tras otro hasta que pares."));
         etiquetaLista = nota("");
         etiquetaLista.setTextColor(COLOR_TEXTO);
         etiquetaLista.setTextSize(14);
         tarjetaLista.addView(etiquetaLista);
-        etiquetaSegundosLista = etiqueta("Tiempo por mensaje: 6 s");
+        etiquetaSegundosLista = etiqueta("Tiempo por elemento: 6 s");
         tarjetaLista.addView(etiquetaSegundosLista);
         barraSegundosLista = barra();
         barraSegundosLista.setMax(ListaReproduccion.SEGUNDOS_MAX
@@ -861,7 +906,7 @@ public class MainActivity extends Activity {
         barraSegundosLista.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int p, boolean usuario) {
                 int segundos = p + ListaReproduccion.SEGUNDOS_MIN;
-                etiquetaSegundosLista.setText("Tiempo por mensaje: " + segundos + " s");
+                etiquetaSegundosLista.setText("Tiempo por elemento: " + segundos + " s");
                 if (lista != null) {
                     lista.setSegundos(segundos);
                 }
@@ -879,6 +924,16 @@ public class MainActivity extends Activity {
         botonListaParar = botonSecundario("Parar", R.drawable.ic_square);
         botonListaParar.setOnClickListener(v -> pararLista("Lista parada."));
         tarjetaLista.addView(fila(botonListaIniciar, botonListaPausar, botonListaParar));
+        Button botonListaVaciar = botonSecundario("Vaciar lista",
+                R.drawable.ic_trash);
+        botonListaVaciar.setOnClickListener(v -> {
+            pararLista(null);
+            lista.vaciar();
+            guardarPreferencias();
+            refrescarLista();
+            ponerEstado("Lista vaciada.");
+        });
+        tarjetaLista.addView(botonListaVaciar);
         seccion.addView(tarjetaLista);
 
         LinearLayout tarjetaMensajes = tarjeta();
@@ -958,11 +1013,14 @@ public class MainActivity extends Activity {
         tarjetaPrevia.addView(notaCrear);
         seccion.addView(tarjetaPrevia);
 
+        construirTarjetaGifTexto(seccion);
+
         LinearLayout tarjetaImagen = tarjeta();
         tarjetaImagen.addView(tituloTarjeta("Imagen o GIF", R.drawable.ic_image));
         tarjetaImagen.addView(nota("Una foto se recorta y se reduce al tamaño "
-                + "del panel. Un GIF animado se envía tal cual si ya tiene el "
-                + "tamaño del panel; si no, se envía su primer fotograma."));
+                + "del panel. Un GIF de cualquier tamaño sirve para el editor "
+                + "GIF + texto de arriba; para enviarlo solo y animado debe "
+                + "tener ya el tamaño del panel."));
         Button botonElegir = botonSecundario("Elegir imagen o GIF",
                 R.drawable.ic_folder_open);
         botonElegir.setOnClickListener(v -> elegirImagen());
@@ -971,6 +1029,10 @@ public class MainActivity extends Activity {
                 R.drawable.ic_send);
         botonEnviarImagen.setOnClickListener(v -> enviarImagen());
         tarjetaImagen.addView(botonEnviarImagen);
+        Button botonImagenALista = botonSecundario("Añadir imagen a la lista",
+                R.drawable.ic_list_music);
+        botonImagenALista.setOnClickListener(v -> anadirImagenALista());
+        tarjetaImagen.addView(botonImagenALista);
         seccion.addView(tarjetaImagen);
 
         LinearLayout tarjetaDibujo = tarjeta();
@@ -1047,12 +1109,16 @@ public class MainActivity extends Activity {
                 R.drawable.ic_send);
         botonEnviarDibujo.setOnClickListener(v -> enviarDibujo());
         tarjetaDibujo.addView(botonEnviarDibujo);
+        Button botonDibujoALista = botonSecundario("Añadir dibujo a la lista",
+                R.drawable.ic_list_music);
+        botonDibujoALista.setOnClickListener(v -> anadirDibujoALista());
+        tarjetaDibujo.addView(botonDibujoALista);
         seccion.addView(tarjetaDibujo);
 
         LinearLayout tarjetaRanuraCrear = tarjeta();
         tarjetaRanuraCrear.addView(tituloTarjeta("Guardar en el control remoto",
                 R.drawable.ic_save));
-        tarjetaRanuraCrear.addView(nota("Vale para la imagen y para el dibujo. "
+        tarjetaRanuraCrear.addView(nota("Vale para el GIF + texto, la imagen y el dibujo. "
                 + "«Solo mostrar» no graba nada; guardar pide confirmación."));
         chipsRanuraCrear = new Button[10];
         chipsRanuraCrear[0] = chip("Solo mostrar");
@@ -1231,6 +1297,21 @@ public class MainActivity extends Activity {
                 + "conectar o reconectar si no lo activas."));
         seccion.addView(tarjetaExtra);
 
+        LinearLayout tarjetaCopia = tarjeta();
+        tarjetaCopia.addView(tituloTarjeta("Copia de tus mensajes",
+                R.drawable.ic_save));
+        tarjetaCopia.addView(nota("Exporta tus 9 mensajes y tu lista como "
+                + "texto para guardarlos o pasarlos a otro teléfono. "
+                + "Importar los restaura pegando ese texto."));
+        Button botonExportar = botonSecundario("Exportar copia",
+                R.drawable.ic_folder_open);
+        botonExportar.setOnClickListener(v -> exportarCopia());
+        Button botonImportar = botonSecundario("Importar copia",
+                R.drawable.ic_save);
+        botonImportar.setOnClickListener(v -> importarCopia());
+        tarjetaCopia.addView(fila(botonExportar, botonImportar));
+        seccion.addView(tarjetaCopia);
+
         LinearLayout tarjetaAyuda = tarjeta();
         tarjetaAyuda.addView(tituloTarjeta("Ayuda", R.drawable.ic_info));
         tarjetaAyuda.addView(nota("Alimenta el panel con USB de 5V/2A. Solo admite "
@@ -1297,7 +1378,7 @@ public class MainActivity extends Activity {
         etiquetaNoche.setText("Noche: " + brilloNoche);
         refrescarBotonesDiaNoche();
         barraSegundosLista.setProgress(lista.segundos() - ListaReproduccion.SEGUNDOS_MIN);
-        etiquetaSegundosLista.setText("Tiempo por mensaje: " + lista.segundos() + " s");
+        etiquetaSegundosLista.setText("Tiempo por elemento: " + lista.segundos() + " s");
         pintarChipsColor();
         pintarChipsEfecto();
         pintarChipsRanura();
@@ -1307,8 +1388,25 @@ public class MainActivity extends Activity {
         pintarChipsReloj();
         pintarChipsDibujo(0);
         pintarHerramientas();
+        campoTextoGif.setText(preferencias.getString("texto_gif", "TAXI LIBRE"));
+        animacionElegida = preferencias.getString("animacion_gif", "taxi");
+        if (Animaciones.porId(animacionElegida) == null) {
+            animacionElegida = "taxi";
+        }
+        plantillaElegida = preferencias.getString("plantilla_gif", "taxi-libre");
+        colorTextoGif = preferencias.getInt("color_gif", 0xFFFF00);
+        indiceMovimientoGif = acotar(
+                preferencias.getInt("movimiento_gif", 1),
+                MOVIMIENTOS_GIF.length - 1);
+        ladoAnimacionGif = acotar(preferencias.getInt("lado_gif", 0), 1);
+        anchoZonaGif = preferencias.getInt("ancho_zona_gif", 32);
+        barraVelocidadGif.setProgress(
+                acotar(preferencias.getInt("velocidad_gif", 0), 3));
+        etiquetaVelocidadGif.setText("Velocidad del texto: "
+                + (barraVelocidadGif.getProgress() + 1));
+        pintarChipsGif();
         refrescarLista();
-        vistaPreviaCrear.mostrarPixeles(dibujo.pixeles(), dibujo.ancho(), dibujo.alto());
+        actualizarPreviaGif();
         restaurando = false;
     }
 
@@ -1333,6 +1431,16 @@ public class MainActivity extends Activity {
                 .putInt("brillo_noche", brilloNoche)
                 .putString("lista_orden", lista.aTexto())
                 .putInt("lista_segundos", lista.segundos())
+                .putString("texto_gif", campoTextoGif != null
+                        ? campoTextoGif.getText().toString() : "TAXI LIBRE")
+                .putString("animacion_gif", animacionElegida)
+                .putString("plantilla_gif", plantillaElegida)
+                .putInt("color_gif", colorTextoGif)
+                .putInt("movimiento_gif", indiceMovimientoGif)
+                .putInt("lado_gif", ladoAnimacionGif)
+                .putInt("ancho_zona_gif", anchoZonaGif)
+                .putInt("velocidad_gif", barraVelocidadGif != null
+                        ? barraVelocidadGif.getProgress() : 0)
                 .apply();
     }
 
@@ -2577,18 +2685,48 @@ public class MainActivity extends Activity {
                 .setNegativeButton("Cancelar", null)
                 .show();
     }
-    // ---------- Lista en bucle (1.3) ----------
+    // ---------- Lista en bucle mezclada (1.4) ----------
+    // Rota mensajes guardados, GIF + texto, animaciones de biblioteca,
+    // imágenes y dibujos. Mensajes/animaciones/GIF+texto de biblioteca se
+    // guardan en preferencias; imagen y dibujo del usuario viven en sesión.
+
+    private String describirElemento(ListaMixta.Elemento elemento) {
+        if (elemento == null) {
+            return "";
+        }
+        switch (elemento.tipo()) {
+            case MENSAJE:
+                return "mensaje " + elemento.numeroMensaje() + " «"
+                        + Mensajes.leer(almacenMensajes,
+                                elemento.numeroMensaje()) + "»";
+            case ANIMACION:
+                return "animación «" + nombreAnimacion(elemento.id()) + "»";
+            case GIF_TEXTO: {
+                Plantillas.Plantilla plantilla = Plantillas.porId(elemento.id());
+                String texto = elemento.texto() != null ? elemento.texto()
+                        : plantilla != null ? plantilla.texto : "";
+                return "GIF + texto «" + texto + "»";
+            }
+            case IMAGEN: {
+                ArchivoSesion sesion = contenidosSesion.get(elemento.id());
+                return sesion != null ? sesion.que : "imagen de la sesión";
+            }
+            case DIBUJO:
+            default:
+                return "el dibujo";
+        }
+    }
 
     private void alternarEnLista(int numero) {
         if (lista.sonando()) {
             pararLista("Lista parada: cambiaste los mensajes de la lista.");
         }
-        boolean dentro = lista.alternar(numero);
+        boolean dentro = lista.alternarMensaje(numero);
         guardarPreferencias();
         refrescarLista();
         ponerEstado(dentro
                 ? "Mensaje " + numero + " añadido a la lista (posición "
-                  + lista.posicionDe(numero) + ")."
+                  + lista.posicionDeMensaje(numero) + ")."
                 : "Mensaje " + numero + " fuera de la lista.");
     }
 
@@ -2598,31 +2736,31 @@ public class MainActivity extends Activity {
         }
         principal.post(() -> {
             for (int i = 1; i <= Mensajes.TOTAL; i++) {
-                int posicion = lista.posicionDe(i);
+                int posicion = lista.posicionDeMensaje(i);
                 botonesEnLista[i - 1].setText(posicion > 0
                         ? "En lista · " + posicion : "En lista");
                 pintarChip(botonesEnLista[i - 1], posicion > 0);
             }
             if (lista.sonando()) {
-                int actual = lista.actual();
                 etiquetaLista.setText((lista.pausada() ? "⏸ Pausada" : "▶ Sonando")
-                        + ": mensaje " + actual + " «"
-                        + Mensajes.leer(almacenMensajes, actual) + "» ("
-                        + lista.posicionDe(actual) + " de " + lista.total()
-                        + ", cada " + lista.segundos() + " s)");
+                        + ": " + describirElemento(lista.actual()) + " ("
+                        + (lista.posicionActual() + 1) + " de " + lista.total()
+                        + ", cada " + lista.segundosActual() + " s)");
             } else if (lista.vacia()) {
                 etiquetaLista.setText("La lista está vacía: marca mensajes con "
-                        + "«En lista».");
+                        + "«En lista» o añade GIF + texto desde Crear.");
             } else {
                 StringBuilder sb = new StringBuilder("En la lista, en orden: ");
-                java.util.List<Integer> orden = lista.orden();
-                for (int i = 0; i < orden.size(); i++) {
+                List<ListaMixta.Elemento> elementos = lista.elementos();
+                for (int i = 0; i < elementos.size(); i++) {
                     if (i > 0) {
                         sb.append(" → ");
                     }
-                    sb.append(orden.get(i)).append(" «")
-                            .append(Mensajes.leer(almacenMensajes, orden.get(i)))
-                            .append("»");
+                    sb.append(describirElemento(elementos.get(i)));
+                }
+                if (lista.hayDeSesion()) {
+                    sb.append("\nLa imagen/dibujo de la lista vive solo en "
+                            + "esta sesión de la app.");
                 }
                 etiquetaLista.setText(sb.toString());
             }
@@ -2638,7 +2776,8 @@ public class MainActivity extends Activity {
             return;
         }
         if (lista.vacia()) {
-            avisar("Marca primero algún mensaje con «En lista»");
+            avisar("Marca primero algún mensaje con «En lista» o añade "
+                    + "algo desde Crear");
             return;
         }
         if (envioEnCurso) {
@@ -2653,7 +2792,6 @@ public class MainActivity extends Activity {
 
     private void enviarActualLista() {
         if (envioEnCurso) {
-            // Pausar/seguir rápido durante un envío: esperar y reintentar.
             final int generacionEspera = generacionLista;
             principal.postDelayed(() -> {
                 if (generacionEspera == generacionLista && lista.sonando()
@@ -2664,31 +2802,74 @@ public class MainActivity extends Activity {
             return;
         }
         final int miGeneracion = generacionLista;
-        final int numero = lista.actual();
-        if (numero < 0 || !conectado) {
+        final ListaMixta.Elemento elemento = lista.actual();
+        if (elemento == null || !conectado) {
             pararLista("Lista parada: el panel no está conectado.");
             return;
         }
-        final String texto = Mensajes.leer(almacenMensajes, numero);
-        int efecto = VALORES_EFECTO[acotar(indiceEfecto, VALORES_EFECTO.length - 1)];
-        int color = VALORES_COLOR[acotar(indiceColor, VALORES_COLOR.length - 1)];
-        int arcoiris = indiceColor == 9 ? 1 : 0;
-        int[] colores = indiceColor == 8 ? Protocolo.coloresArcoiris(texto.length()) : null;
-        int fondo = casillaFondo.isChecked() ? 0xFF0000 : -1;
-        boolean espejo = casillaEspejo.isChecked();
-        int velocidad = barraVelocidad.getProgress();
-        int alto = altoElegido();
+        final String descripcion = describirElemento(elemento);
+        // Datos de texto capturados en el hilo principal, como en la 1.3.
+        final int efecto = VALORES_EFECTO[acotar(indiceEfecto,
+                VALORES_EFECTO.length - 1)];
+        final int color = VALORES_COLOR[acotar(indiceColor,
+                VALORES_COLOR.length - 1)];
+        final int indiceColorCapturado = indiceColor;
+        final int fondo = casillaFondo.isChecked() ? 0xFF0000 : -1;
+        final boolean espejo = casillaEspejo.isChecked();
+        final int velocidad = barraVelocidad.getProgress();
+        final int alto = altoElegido();
         envioEnCurso = true;
-        ponerEstado("Lista en bucle: mensaje " + numero + " «" + texto + "» ("
-                + lista.posicionDe(numero) + " de " + lista.total() + ").");
+        ponerEstado("Lista en bucle: " + descripcion + " ("
+                + (lista.posicionActual() + 1) + " de " + lista.total() + ").");
         refrescarLista();
         encolar(() -> {
             int codigo;
             try {
-                Protocolo.TextoCodificado codificado = Protocolo.codificarTexto(
-                        texto, efecto, velocidad, color, alto, 0,
-                        arcoiris, colores, fondo, espejo);
-                codigo = enviarVentanas(codificado.ventanas, 8);
+                List<byte[]> ventanas;
+                int esperaSegundos;
+                switch (elemento.tipo()) {
+                    case MENSAJE: {
+                        String texto = Mensajes.leer(almacenMensajes,
+                                elemento.numeroMensaje());
+                        int arcoiris = indiceColorCapturado == 9 ? 1 : 0;
+                        int[] colores = indiceColorCapturado == 8
+                                ? Protocolo.coloresArcoiris(texto.length())
+                                : null;
+                        ventanas = Protocolo.codificarTexto(texto, efecto,
+                                velocidad, color, alto, 0, arcoiris, colores,
+                                fondo, espejo).ventanas;
+                        esperaSegundos = 8;
+                        break;
+                    }
+                    case ANIMACION:
+                        ventanas = Protocolo.codificarImagen(
+                                gifAnimacionCompleta(elemento.id()), true, 0);
+                        esperaSegundos = 15;
+                        break;
+                    case GIF_TEXTO:
+                        ventanas = Protocolo.codificarImagen(
+                                gifTextoDesdeElemento(elemento), true, 0);
+                        esperaSegundos = 15;
+                        break;
+                    case IMAGEN:
+                    case DIBUJO:
+                    default: {
+                        ArchivoSesion sesion =
+                                contenidosSesion.get(elemento.id());
+                        if (sesion == null) {
+                            codigo = -3;
+                            ventanas = null;
+                            esperaSegundos = 0;
+                        } else {
+                            ventanas = Protocolo.codificarImagen(
+                                    sesion.archivo, sesion.gif, 0);
+                            esperaSegundos = 15;
+                        }
+                        break;
+                    }
+                }
+                codigo = ventanas != null
+                        ? enviarVentanas(ventanas, esperaSegundos) : -3;
             } catch (IllegalArgumentException e) {
                 codigo = -2;
             }
@@ -2699,8 +2880,8 @@ public class MainActivity extends Activity {
                     return;
                 }
                 if (codigoFinal != 3 && codigoFinal != 1) {
-                    pararLista("Lista parada: el panel no confirmó el mensaje "
-                            + numero + " (código " + codigoFinal + ").");
+                    pararLista("Lista parada: el panel no confirmó "
+                            + descripcion + " (código " + codigoFinal + ").");
                     return;
                 }
                 if (lista.pausada()) {
@@ -2728,7 +2909,8 @@ public class MainActivity extends Activity {
             lista.siguiente();
             enviarActualLista();
         };
-        principal.postDelayed(temporizadorLista, lista.segundos() * 1000L);
+        principal.postDelayed(temporizadorLista,
+                lista.segundosActual() * 1000L);
     }
 
     private void pausarOSeguirLista() {
@@ -2748,7 +2930,8 @@ public class MainActivity extends Activity {
             if (temporizadorLista != null) {
                 principal.removeCallbacks(temporizadorLista);
             }
-            ponerEstado("Lista pausada en el mensaje " + lista.actual()
+            ponerEstado("Lista pausada en "
+                    + describirElemento(lista.actual())
                     + ". Toca «Seguir» para continuar.");
             refrescarLista();
         }
@@ -2839,6 +3022,14 @@ public class MainActivity extends Activity {
         int[] pixeles = new int[mapa.getWidth() * mapa.getHeight()];
         mapa.getPixels(pixeles, 0, mapa.getWidth(), 0, 0,
                 mapa.getWidth(), mapa.getHeight());
+        imagenOrigenPixeles = pixeles;
+        imagenOrigenAncho = mapa.getWidth();
+        imagenOrigenAlto = mapa.getHeight();
+        if (gifBytes != null) {
+            decodificarGifOrigen(bytes);
+        } else {
+            gifOrigenFotogramas = null;
+        }
         imagenPixeles = ImagenPanel.convertir(pixeles, mapa.getWidth(),
                 mapa.getHeight(), anchoPanel, altoPanel);
         imagenAncho = anchoPanel;
@@ -2859,14 +3050,20 @@ public class MainActivity extends Activity {
             ponerEstado("GIF listo para enviar (" + (bytes.length / 1024) + " KB).");
         } else if (gifBytes != null) {
             notaCrear.setText("GIF de " + gifAncho + "×" + gifAlto + " y tu panel "
-                    + "es " + anchoPanel + "×" + altoPanel + ": se enviará el "
-                    + "primer fotograma como imagen, sin animación.");
-            ponerEstado("Imagen lista para enviar. El GIF no tiene el tamaño "
-                    + "del panel, irá el primer fotograma.");
+                    + "es " + anchoPanel + "×" + altoPanel + ": al enviarlo se "
+                    + "redimensionará solo y seguirá animado. También sirve "
+                    + "para el editor GIF + texto.");
+            ponerEstado("GIF listo: se redimensionará al panel al enviarlo.");
         } else {
             notaCrear.setText("Foto recortada y reducida a " + anchoPanel + "×"
                     + altoPanel + " puntos, como se ve en la previa.");
             ponerEstado("Imagen lista para enviar.");
+        }
+        if (fuenteUsuarioGif) {
+            actualizarPreviaGif();
+            ponerEstado(gifOrigenFotogramas != null
+                    ? "Tu GIF ya está en el editor GIF + texto de arriba."
+                    : "Tu imagen ya está en el editor GIF + texto de arriba.");
         }
     }
 
@@ -2930,6 +3127,44 @@ public class MainActivity extends Activity {
         boolean gifUtil = gifBytes != null && gifAncho == anchoPanelElegido()
                 && gifAlto == altoPanelElegido()
                 && gifBytes.length <= 256 * 1024;
+        if (!gifUtil && gifOrigenFotogramas != null
+                && !gifOrigenFotogramas.isEmpty()) {
+            // GIF de otro tamaño: se redimensiona fotograma a fotograma
+            // al tamaño del panel y se envía animado igual.
+            ponerEstado("Redimensionando tu GIF al tamaño del panel…");
+            new Thread(() -> {
+                try {
+                    int ancho = anchoPanelElegido();
+                    int alto = altoPanelElegido();
+                    List<int[]> fotogramas = new ArrayList<>();
+                    for (int[] fotograma : gifOrigenFotogramas) {
+                        fotogramas.add(ImagenPanel.convertir(fotograma,
+                                gifOrigenAncho, gifOrigenAlto, ancho, alto));
+                    }
+                    int[] retardos = new int[fotogramas.size()];
+                    java.util.Arrays.fill(retardos,
+                            Math.max(5, gifOrigenRetardoMs / 10));
+                    byte[] gif = CodificadorGif.codificar(fotogramas, ancho,
+                            alto, retardos);
+                    principal.post(() -> {
+                        if (ranuraCrear > 0) {
+                            confirmarGuardarGenerico("el GIF redimensionado",
+                                    ranuraCrear, gif,
+                                    () -> enviarBytesImagen(gif, true,
+                                            ranuraCrear,
+                                            "el GIF redimensionado"));
+                        } else {
+                            enviarBytesImagen(gif, true, 0,
+                                    "el GIF redimensionado");
+                        }
+                    });
+                } catch (IllegalArgumentException e) {
+                    ponerEstado("No se pudo redimensionar el GIF: "
+                            + e.getMessage());
+                }
+            }).start();
+            return;
+        }
         if (!gifUtil && imagenPixeles == null) {
             avisar("Elige primero una imagen o un GIF");
             return;
@@ -2988,6 +3223,9 @@ public class MainActivity extends Activity {
         envioEnCurso = true;
         botonEnviarImagen.setEnabled(false);
         botonEnviarDibujo.setEnabled(false);
+        if (botonEnviarGifTexto != null) {
+            botonEnviarGifTexto.setEnabled(false);
+        }
         ponerEstado("Enviando " + que + " (" + Math.max(1, archivo.length / 1024)
                 + " KB)…");
         encolar(() -> {
@@ -3019,6 +3257,9 @@ public class MainActivity extends Activity {
                 principal.post(() -> {
                     botonEnviarImagen.setEnabled(true);
                     botonEnviarDibujo.setEnabled(true);
+                    if (botonEnviarGifTexto != null) {
+                        botonEnviarGifTexto.setEnabled(true);
+                    }
                 });
             }
         });
@@ -3036,8 +3277,12 @@ public class MainActivity extends Activity {
                         + "puede deshacer desde esta app.\n\n"
                         + "Aviso del proyecto de código abierto: guardar en "
                         + "ranuras con datos dañados puede dejar el panel "
-                        + "reiniciándose en bucle. Lo recomendado es enviar "
-                        + "primero SIN guardar y comprobar que sale bien."
+                        + "reiniciándose en bucle. "
+                        + (probado
+                            ? "Esto exacto ya se envió bien sin guardar, "
+                              + "que es lo recomendado."
+                            : "Lo recomendado es enviar primero SIN guardar "
+                              + "y comprobar que sale bien.")
                         + "\n\n¿Guardar de verdad?")
                 .setPositiveButton("Sí, guardar", (d, w) -> alConfirmar.run())
                 .setNegativeButton("No", null)
@@ -3069,6 +3314,716 @@ public class MainActivity extends Activity {
             vistaDibujo.refrescar();
             guardarDibujo();
         }
+    }
+
+
+    // ---------- GIF + texto y biblioteca (1.4) ----------
+    // Como los contenidos de fábrica: animación a un lado y texto al otro
+    // moviéndose. No hay formato nativo multi-área verificable en el
+    // protocolo abierto, así que la app compone un GIF del tamaño exacto
+    // del panel (CompositorGifTexto + CodificadorGif) y lo envía con el
+    // marco GIF de siempre.
+
+    private static final String[] NOMBRES_MOVIMIENTO_GIF = {
+            "Fijo", "Arriba → abajo", "Abajo → arriba",
+            "Izquierda → derecha", "Derecha → izquierda (marquesina)",
+            "Rebote", "Parpadeo"};
+    private static final CompositorGifTexto.Movimiento[] MOVIMIENTOS_GIF = {
+            CompositorGifTexto.Movimiento.FIJO,
+            CompositorGifTexto.Movimiento.ARRIBA_ABAJO,
+            CompositorGifTexto.Movimiento.ABAJO_ARRIBA,
+            CompositorGifTexto.Movimiento.IZQUIERDA_DERECHA,
+            CompositorGifTexto.Movimiento.DERECHA_IZQUIERDA,
+            CompositorGifTexto.Movimiento.REBOTE,
+            CompositorGifTexto.Movimiento.PARPADEO};
+    private static final int[] ANCHOS_ZONA_GIF = {16, 24, 32, 48};
+
+    private void construirTarjetaGifTexto(LinearLayout seccion) {
+        LinearLayout tarjeta = tarjeta();
+        tarjeta.addView(tituloTarjeta("GIF + texto", R.drawable.ic_zap));
+        tarjeta.addView(nota("Como los que traía el panel: una animación a un "
+                + "lado y tu texto al otro, moviéndose. La vista previa de "
+                + "arriba se anima tal como saldrá."));
+
+        tarjeta.addView(etiqueta("Plantillas listas"));
+        chipsPlantilla = new Button[Plantillas.TODAS.length];
+        for (int i = 0; i < Plantillas.TODAS.length; i++) {
+            final Plantillas.Plantilla plantilla = Plantillas.TODAS[i];
+            chipsPlantilla[i] = chip(plantilla.nombre);
+            chipsPlantilla[i].setContentDescription(
+                    "Plantilla " + plantilla.nombre);
+            chipsPlantilla[i].setOnClickListener(v -> aplicarPlantilla(plantilla));
+        }
+        tarjeta.addView(filaChips(chipsPlantilla));
+
+        tarjeta.addView(etiqueta("Animación"));
+        chipsFuenteGif = new Button[2];
+        chipsFuenteGif[0] = chip("Biblioteca");
+        chipsFuenteGif[1] = chip("Mi GIF o imagen");
+        chipsFuenteGif[0].setOnClickListener(v -> {
+            fuenteUsuarioGif = false;
+            pintarChipsGif();
+            actualizarPreviaGif();
+        });
+        chipsFuenteGif[1].setOnClickListener(v -> {
+            fuenteUsuarioGif = true;
+            pintarChipsGif();
+            if (imagenOrigenPixeles == null && gifOrigenFotogramas == null) {
+                ponerEstado("Elige primero tu GIF o imagen en la tarjeta "
+                        + "«Imagen o GIF» de abajo; luego vuelve aquí.");
+            }
+            actualizarPreviaGif();
+        });
+        tarjeta.addView(filaChips(chipsFuenteGif));
+
+        chipsAnimacion = new Button[Animaciones.TODAS.length];
+        for (int i = 0; i < Animaciones.TODAS.length; i++) {
+            final Animaciones.Animacion animacion = Animaciones.TODAS[i];
+            chipsAnimacion[i] = chip(animacion.nombre);
+            chipsAnimacion[i].setContentDescription(
+                    "Animación " + animacion.nombre);
+            chipsAnimacion[i].setOnClickListener(v -> {
+                animacionElegida = animacion.id;
+                fuenteUsuarioGif = false;
+                pintarChipsGif();
+                actualizarPreviaGif();
+            });
+        }
+        tarjeta.addView(filaChips(chipsAnimacion));
+
+        tarjeta.addView(etiqueta("Texto"));
+        campoTextoGif = new EditText(this);
+        campoTextoGif.setHint("Ej.: TAXI LIBRE");
+        campoTextoGif.setHintTextColor(COLOR_SUAVE);
+        campoTextoGif.setTextColor(COLOR_TEXTO);
+        campoTextoGif.setTextSize(18);
+        campoTextoGif.setSingleLine(true);
+        campoTextoGif.setMinHeight(dp(58));
+        campoTextoGif.setBackground(fondoBorde(COLOR_TARJETA_2, 14, COLOR_BORDE));
+        campoTextoGif.setPadding(dp(14), dp(8), dp(14), dp(8));
+        campoTextoGif.setText("TAXI LIBRE");
+        campoTextoGif.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) {
+                if (!restaurando) {
+                    actualizarPreviaGif();
+                }
+            }
+        });
+        tarjeta.addView(campoTextoGif);
+
+        tarjeta.addView(etiqueta("Color del texto"));
+        chipsColorGif = new Button[8];
+        for (int i = 0; i < 8; i++) {
+            final int color = VALORES_COLOR[i];
+            chipsColorGif[i] = chip("● " + NOMBRES_COLOR[i]);
+            chipsColorGif[i].setContentDescription(
+                    "Color del texto GIF " + NOMBRES_COLOR[i]);
+            chipsColorGif[i].setOnClickListener(v -> {
+                colorTextoGif = color;
+                pintarChipsGif();
+                actualizarPreviaGif();
+            });
+        }
+        tarjeta.addView(filaChips(chipsColorGif));
+
+        tarjeta.addView(etiqueta("Movimiento del texto"));
+        chipsMovimientoGif = new Button[NOMBRES_MOVIMIENTO_GIF.length];
+        for (int i = 0; i < NOMBRES_MOVIMIENTO_GIF.length; i++) {
+            final int indice = i;
+            chipsMovimientoGif[i] = chip(NOMBRES_MOVIMIENTO_GIF[i]);
+            chipsMovimientoGif[i].setOnClickListener(v -> {
+                indiceMovimientoGif = indice;
+                pintarChipsGif();
+                actualizarPreviaGif();
+            });
+        }
+        tarjeta.addView(filaChips(chipsMovimientoGif));
+
+        tarjeta.addView(etiqueta("Lado de la animación y su ancho"));
+        chipsLadoGif = new Button[2];
+        chipsLadoGif[0] = chip("Animación a la izquierda");
+        chipsLadoGif[1] = chip("Animación a la derecha");
+        chipsLadoGif[0].setOnClickListener(v -> {
+            ladoAnimacionGif = 0;
+            pintarChipsGif();
+            actualizarPreviaGif();
+        });
+        chipsLadoGif[1].setOnClickListener(v -> {
+            ladoAnimacionGif = 1;
+            pintarChipsGif();
+            actualizarPreviaGif();
+        });
+        tarjeta.addView(filaChips(chipsLadoGif));
+        chipsAnchoZona = new Button[ANCHOS_ZONA_GIF.length];
+        for (int i = 0; i < ANCHOS_ZONA_GIF.length; i++) {
+            final int ancho = ANCHOS_ZONA_GIF[i];
+            chipsAnchoZona[i] = chip(ancho + " puntos");
+            chipsAnchoZona[i].setOnClickListener(v -> {
+                anchoZonaGif = ancho;
+                pintarChipsGif();
+                actualizarPreviaGif();
+            });
+        }
+        tarjeta.addView(filaChips(chipsAnchoZona));
+
+        etiquetaVelocidadGif = etiqueta("Velocidad del texto: 1");
+        tarjeta.addView(etiquetaVelocidadGif);
+        barraVelocidadGif = barra();
+        barraVelocidadGif.setMax(3);
+        barraVelocidadGif.setProgress(0);
+        barraVelocidadGif.setOnSeekBarChangeListener(
+                new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int p, boolean usuario) {
+                etiquetaVelocidadGif.setText(
+                        "Velocidad del texto: " + (p + 1));
+                if (usuario) {
+                    actualizarPreviaGif();
+                }
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) {}
+            @Override public void onStopTrackingTouch(SeekBar s) {
+                guardarPreferencias();
+            }
+        });
+        tarjeta.addView(barraVelocidadGif);
+
+        notaGif = nota("");
+        tarjeta.addView(notaGif);
+
+        botonEnviarGifTexto = botonPrimario("Enviar GIF + texto al panel",
+                R.drawable.ic_send);
+        botonEnviarGifTexto.setOnClickListener(v -> enviarGifTexto());
+        tarjeta.addView(botonEnviarGifTexto);
+        Button botonAnadirGifLista = botonSecundario("Añadir a la lista",
+                R.drawable.ic_list_music);
+        botonAnadirGifLista.setOnClickListener(v -> anadirGifTextoALista());
+        Button botonSoloAnimacion = botonSecundario("Solo la animación",
+                R.drawable.ic_play);
+        botonSoloAnimacion.setOnClickListener(v -> enviarSoloAnimacion());
+        tarjeta.addView(fila(botonAnadirGifLista, botonSoloAnimacion));
+        seccion.addView(tarjeta);
+    }
+
+    private void pintarChipsGif() {
+        if (chipsAnimacion == null) {
+            return;
+        }
+        for (int i = 0; i < chipsAnimacion.length; i++) {
+            pintarChip(chipsAnimacion[i], !fuenteUsuarioGif
+                    && Animaciones.TODAS[i].id.equals(animacionElegida));
+        }
+        pintarChip(chipsFuenteGif[0], !fuenteUsuarioGif);
+        pintarChip(chipsFuenteGif[1], fuenteUsuarioGif);
+        for (int i = 0; i < chipsColorGif.length; i++) {
+            pintarChip(chipsColorGif[i], VALORES_COLOR[i] == colorTextoGif);
+        }
+        for (int i = 0; i < chipsMovimientoGif.length; i++) {
+            pintarChip(chipsMovimientoGif[i], i == indiceMovimientoGif);
+        }
+        pintarChip(chipsLadoGif[0], ladoAnimacionGif == 0);
+        pintarChip(chipsLadoGif[1], ladoAnimacionGif == 1);
+        for (int i = 0; i < chipsAnchoZona.length; i++) {
+            pintarChip(chipsAnchoZona[i], ANCHOS_ZONA_GIF[i] == anchoZonaGif);
+        }
+        for (int i = 0; i < chipsPlantilla.length; i++) {
+            pintarChip(chipsPlantilla[i],
+                    Plantillas.TODAS[i].id.equals(plantillaElegida));
+        }
+    }
+
+    private void aplicarPlantilla(Plantillas.Plantilla plantilla) {
+        plantillaElegida = plantilla.id;
+        animacionElegida = plantilla.animacionId;
+        fuenteUsuarioGif = false;
+        colorTextoGif = plantilla.colorTexto;
+        campoTextoGif.setText(plantilla.texto);
+        switch (plantilla.movimiento) {
+            case FIJO: indiceMovimientoGif = 0; break;
+            case PARPADEO: indiceMovimientoGif = 6; break;
+            case IZQUIERDA: indiceMovimientoGif = 4; break;
+            case DERECHA: indiceMovimientoGif = 3; break;
+            default: indiceMovimientoGif = 1; break;
+        }
+        pintarChipsGif();
+        actualizarPreviaGif();
+        ponerEstado("Plantilla «" + plantilla.nombre + "» puesta. "
+                + "Toca «Enviar GIF + texto al panel».");
+    }
+
+    /** Fotogramas de la zona de animación según la fuente elegida. */
+    private List<int[]> fotogramasZonaGif(int anchoZona, int altoPanel,
+                                          boolean deUsuario, String animacionId) {
+        List<int[]> zona = new ArrayList<>();
+        if (deUsuario && gifOrigenFotogramas != null
+                && !gifOrigenFotogramas.isEmpty()) {
+            for (int[] fotograma : gifOrigenFotogramas) {
+                zona.add(ImagenPanel.convertir(fotograma, gifOrigenAncho,
+                        gifOrigenAlto, anchoZona, altoPanel));
+            }
+        } else if (deUsuario && imagenOrigenPixeles != null) {
+            zona.add(ImagenPanel.convertir(imagenOrigenPixeles,
+                    imagenOrigenAncho, imagenOrigenAlto, anchoZona, altoPanel));
+        } else {
+            int[][] fotogramas = Animaciones.fotogramas(
+                    animacionId, anchoZona, altoPanel);
+            for (int[] fotograma : fotogramas) {
+                zona.add(fotograma);
+            }
+        }
+        return zona;
+    }
+
+    private CompositorGifTexto.Config configGifTexto(String texto,
+            String animacionId, int color, int indiceMovimiento, int lado,
+            int anchoZona, int velocidad, boolean deUsuario) {
+        int anchoPanel = anchoPanelElegido();
+        int altoPanel = altoPanelElegido();
+        int zona = Math.max(8, Math.min(anchoZona, anchoPanel - 16));
+        List<int[]> fotogramas = fotogramasZonaGif(zona, altoPanel,
+                deUsuario, animacionId);
+        int retardoCs = deUsuario ? Math.max(5, gifOrigenRetardoMs / 10)
+                : Math.max(5, Animaciones.retardoMs(animacionId) / 10);
+        return new CompositorGifTexto.Config.Builder(anchoPanel, altoPanel)
+                .animacion(fotogramas, zona, altoPanel)
+                .ladoAnimacion(lado == 1
+                        ? CompositorGifTexto.Lado.DERECHA
+                        : CompositorGifTexto.Lado.IZQUIERDA)
+                .texto(texto)
+                .colorTexto(color)
+                .movimiento(MOVIMIENTOS_GIF[acotar(indiceMovimiento,
+                        MOVIMIENTOS_GIF.length - 1)])
+                .velocidad(Math.max(1, velocidad))
+                .retardoCs(retardoCs)
+                .build();
+    }
+
+    private CompositorGifTexto.Config configGifTextoActual() {
+        return configGifTexto(
+                limpiarTexto(campoTextoGif.getText().toString()),
+                animacionElegida, colorTextoGif, indiceMovimientoGif,
+                ladoAnimacionGif, anchoZonaGif,
+                barraVelocidadGif.getProgress() + 1, fuenteUsuarioGif);
+    }
+
+    private void actualizarPreviaGif() {
+        if (campoTextoGif == null || vistaPreviaCrear == null) {
+            return;
+        }
+        try {
+            CompositorGifTexto.Composicion composicion =
+                    CompositorGifTexto.componer(configGifTextoActual());
+            List<int[]> fotogramas = composicion.fotogramas;
+            int[] retardos = composicion.retardosCs;
+            if (fotogramas.size() > 160) {
+                int salto = (fotogramas.size() + 159) / 160;
+                List<int[]> pocos = new ArrayList<>();
+                int[] retardosPocos = new int[(fotogramas.size() + salto - 1)
+                        / salto];
+                for (int i = 0, j = 0; i < fotogramas.size(); i += salto, j++) {
+                    pocos.add(fotogramas.get(i));
+                    retardosPocos[j] = retardos[i] * salto;
+                }
+                fotogramas = pocos;
+                retardos = retardosPocos;
+            }
+            vistaPreviaCrear.mostrarAnimacion(fotogramas, retardos,
+                    composicion.ancho, composicion.alto);
+            String fuente = fuenteUsuarioGif
+                    ? (gifOrigenFotogramas != null
+                        ? "tu GIF" : "tu imagen")
+                    : "animación «" + nombreAnimacion(animacionElegida) + "»";
+            notaGif.setText("Previa animada: " + fuente + " de "
+                    + Math.min(anchoZonaGif, anchoPanelElegido() - 16)
+                    + " puntos a la "
+                    + (ladoAnimacionGif == 1 ? "derecha" : "izquierda")
+                    + " y el texto «"
+                    + limpiarTexto(campoTextoGif.getText().toString())
+                    + "» " + NOMBRES_MOVIMIENTO_GIF[indiceMovimientoGif]
+                    .toLowerCase(java.util.Locale.ROOT)
+                    + ". Toca la previa para pausarla.");
+            notaCrear.setText("Así saldrá el GIF + texto en el panel ("
+                    + composicion.ancho + "×" + composicion.alto + ").");
+        } catch (IllegalArgumentException e) {
+            notaGif.setText("No se pudo componer: " + e.getMessage());
+        }
+    }
+
+    private String nombreAnimacion(String id) {
+        Animaciones.Animacion animacion = Animaciones.porId(id);
+        return animacion != null ? animacion.nombre : id;
+    }
+
+    private void enviarGifTexto() {
+        if (!exigirConexion()) {
+            return;
+        }
+        String texto = limpiarTexto(campoTextoGif.getText().toString());
+        if (texto.isEmpty()) {
+            avisar("Escribe el texto que va junto a la animación");
+            return;
+        }
+        if (fuenteUsuarioGif && imagenOrigenPixeles == null
+                && gifOrigenFotogramas == null) {
+            avisar("Elige primero tu GIF o imagen abajo");
+            return;
+        }
+        guardarPreferencias();
+        ponerEstado("Componiendo el GIF + texto…");
+        new Thread(() -> {
+            try {
+                CompositorGifTexto.Resultado resultado =
+                        CompositorGifTexto.generarGif(configGifTextoActual());
+                principal.post(() -> {
+                    if (resultado.reducido) {
+                        ponerEstado(resultado.aviso);
+                    }
+                    if (ranuraCrear > 0) {
+                        confirmarGuardarGenerico("el GIF + texto",
+                                ranuraCrear, resultado.gif,
+                                () -> enviarBytesImagen(resultado.gif, true,
+                                        ranuraCrear, "el GIF + texto"));
+                    } else {
+                        enviarBytesImagen(resultado.gif, true, 0,
+                                "el GIF + texto");
+                    }
+                });
+            } catch (IllegalArgumentException e) {
+                ponerEstado("No se pudo componer el GIF + texto: "
+                        + e.getMessage());
+            }
+        }).start();
+    }
+
+    private void enviarSoloAnimacion() {
+        if (!exigirConexion()) {
+            return;
+        }
+        String id = animacionElegida;
+        new Thread(() -> {
+            try {
+                byte[] gif = gifAnimacionCompleta(id);
+                principal.post(() -> {
+                    if (ranuraCrear > 0) {
+                        confirmarGuardarGenerico("la animación «"
+                                        + nombreAnimacion(id) + "»",
+                                ranuraCrear, gif,
+                                () -> enviarBytesImagen(gif, true, ranuraCrear,
+                                        "la animación"));
+                    } else {
+                        enviarBytesImagen(gif, true, 0, "la animación «"
+                                + nombreAnimacion(id) + "»");
+                    }
+                });
+            } catch (IllegalArgumentException e) {
+                ponerEstado("No se pudo preparar la animación: "
+                        + e.getMessage());
+            }
+        }).start();
+    }
+
+    /** GIF de una animación de biblioteca a panel completo. */
+    private byte[] gifAnimacionCompleta(String id) {
+        int ancho = anchoPanelElegido();
+        int alto = altoPanelElegido();
+        int[][] fotogramas = Animaciones.fotogramas(id, ancho, alto);
+        List<int[]> lista = new ArrayList<>();
+        for (int[] fotograma : fotogramas) {
+            lista.add(fotograma);
+        }
+        int[] retardos = new int[lista.size()];
+        java.util.Arrays.fill(retardos,
+                Math.max(5, Animaciones.retardoMs(id) / 10));
+        return CodificadorGif.codificar(lista, ancho, alto, retardos);
+    }
+
+    /** GIF+texto de una plantilla (o del editor codificado en el id). */
+    private byte[] gifTextoDesdeElemento(ListaMixta.Elemento elemento) {
+        String id = elemento.id();
+        Plantillas.Plantilla plantilla = Plantillas.porId(id);
+        if (plantilla != null) {
+            String texto = elemento.texto() != null
+                    ? elemento.texto() : plantilla.texto;
+            int movimiento;
+            switch (plantilla.movimiento) {
+                case FIJO: movimiento = 0; break;
+                case PARPADEO: movimiento = 6; break;
+                case IZQUIERDA: movimiento = 4; break;
+                case DERECHA: movimiento = 3; break;
+                default: movimiento = 1; break;
+            }
+            return CompositorGifTexto.generarGif(configGifTexto(texto,
+                    plantilla.animacionId, plantilla.colorTexto, movimiento,
+                    0, 32, 1, false)).gif;
+        }
+        // Id del editor: animacion.colorHex.movimiento.lado.ancho.velocidad
+        String[] partes = id.split("\\.");
+        String animacionId = partes[0];
+        int color = 0xFFFF00;
+        int movimiento = 1;
+        int lado = 0;
+        int ancho = 32;
+        int velocidad = 1;
+        try {
+            if (partes.length >= 6) {
+                color = Integer.parseInt(partes[1], 16);
+                movimiento = Integer.parseInt(partes[2]);
+                lado = Integer.parseInt(partes[3]);
+                ancho = Integer.parseInt(partes[4]);
+                velocidad = Integer.parseInt(partes[5]);
+            }
+        } catch (NumberFormatException ignorado) {
+            // Id viejo o raro: valores por defecto.
+        }
+        String texto = elemento.texto() != null ? elemento.texto() : "";
+        return CompositorGifTexto.generarGif(configGifTexto(texto,
+                animacionId, color, movimiento, lado, ancho, velocidad,
+                false)).gif;
+    }
+
+    private void anadirGifTextoALista() {
+        String texto = limpiarTexto(campoTextoGif.getText().toString());
+        if (texto.isEmpty()) {
+            avisar("Escribe el texto que va junto a la animación");
+            return;
+        }
+        if (lista.sonando()) {
+            pararLista("Lista parada: cambiaste la lista.");
+        }
+        if (fuenteUsuarioGif) {
+            if (imagenOrigenPixeles == null && gifOrigenFotogramas == null) {
+                avisar("Elige primero tu GIF o imagen abajo");
+                return;
+            }
+            ponerEstado("Componiendo el GIF + texto para la lista…");
+            new Thread(() -> {
+                try {
+                    CompositorGifTexto.Resultado resultado =
+                            CompositorGifTexto.generarGif(
+                                    configGifTextoActual());
+                    principal.post(() -> {
+                        String idSesion = guardarEnSesion(resultado.gif, true,
+                                "el GIF + texto «" + texto + "»");
+                        lista.anadir(ListaMixta.Elemento.imagen(idSesion));
+                        guardarPreferencias();
+                        refrescarLista();
+                        ponerEstado("GIF + texto «" + texto + "» añadido a "
+                                + "la lista (posición " + lista.total()
+                                + "). Como lleva tu imagen, vive solo en "
+                                + "esta sesión de la app.");
+                    });
+                } catch (IllegalArgumentException e) {
+                    ponerEstado("No se pudo componer: " + e.getMessage());
+                }
+            }).start();
+            return;
+        }
+        String id;
+        if (plantillaElegida != null
+                && Plantillas.porId(plantillaElegida) != null
+                && Plantillas.porId(plantillaElegida).texto.equals(texto)
+                && Plantillas.porId(plantillaElegida).animacionId
+                        .equals(animacionElegida)) {
+            id = plantillaElegida;
+        } else {
+            id = animacionElegida + "."
+                    + Integer.toHexString(colorTextoGif) + "."
+                    + indiceMovimientoGif + "." + ladoAnimacionGif + "."
+                    + anchoZonaGif + "."
+                    + (barraVelocidadGif.getProgress() + 1);
+        }
+        lista.anadir(ListaMixta.Elemento.gifTexto(id, texto));
+        guardarPreferencias();
+        refrescarLista();
+        ponerEstado("GIF + texto «" + texto + "» añadido a la lista "
+                + "(posición " + lista.total() + "). Ve a Guardados e "
+                + "inicia la lista cuando quieras.");
+    }
+
+    private String guardarEnSesion(byte[] archivo, boolean gif, String que) {
+        String id = "s" + (++contadorSesion);
+        contenidosSesion.put(id, new ArchivoSesion(archivo, gif, que));
+        return id;
+    }
+
+    private void anadirImagenALista() {
+        boolean gifUtil = gifBytes != null && gifAncho == anchoPanelElegido()
+                && gifAlto == altoPanelElegido()
+                && gifBytes.length <= 256 * 1024;
+        if (!gifUtil && imagenPixeles == null) {
+            avisar("Elige primero una imagen o un GIF");
+            return;
+        }
+        if (lista.sonando()) {
+            pararLista("Lista parada: cambiaste la lista.");
+        }
+        byte[] archivo = gifUtil ? gifBytes
+                : pngDesdePixeles(imagenPixeles, imagenAncho, imagenAlto);
+        String que = gifUtil ? "el GIF animado" : "la imagen";
+        String idSesion = guardarEnSesion(archivo, gifUtil, que);
+        lista.anadir(ListaMixta.Elemento.imagen(idSesion));
+        guardarPreferencias();
+        refrescarLista();
+        ponerEstado("Añadido a la lista: " + que + " (posición "
+                + lista.total() + "). Vive solo en esta sesión.");
+    }
+
+    private void anadirDibujoALista() {
+        if (dibujo.vacio()) {
+            avisar("Dibuja algo primero");
+            return;
+        }
+        if (lista.sonando()) {
+            pararLista("Lista parada: cambiaste la lista.");
+        }
+        ajustarDibujoAlPanel();
+        byte[] archivo = pngDesdePixeles(dibujo.pixeles(),
+                dibujo.ancho(), dibujo.alto());
+        String idSesion = guardarEnSesion(archivo, false, "el dibujo");
+        lista.anadir(ListaMixta.Elemento.dibujo(idSesion));
+        guardarPreferencias();
+        refrescarLista();
+        ponerEstado("Dibujo añadido a la lista (posición " + lista.total()
+                + "). Vive solo en esta sesión.");
+    }
+
+    private void anadirAnimacionALista() {
+        if (lista.sonando()) {
+            pararLista("Lista parada: cambiaste la lista.");
+        }
+        lista.anadir(ListaMixta.Elemento.animacion(animacionElegida));
+        guardarPreferencias();
+        refrescarLista();
+        ponerEstado("Animación «" + nombreAnimacion(animacionElegida)
+                + "» añadida a la lista (posición " + lista.total() + ").");
+    }
+
+    /** Decodifica los fotogramas de un GIF del usuario (máx. 24). */
+    @SuppressWarnings("deprecation")
+    private void decodificarGifOrigen(byte[] bytes) {
+        gifOrigenFotogramas = null;
+        gifOrigenRetardoMs = 100;
+        try {
+            android.graphics.Movie pelicula =
+                    android.graphics.Movie.decodeByteArray(bytes, 0,
+                            bytes.length);
+            if (pelicula == null || pelicula.width() < 1
+                    || pelicula.height() < 1) {
+                return;
+            }
+            int duracion = pelicula.duration();
+            if (duracion <= 0) {
+                duracion = 1000;
+            }
+            int paso = Math.max(50, duracion / 24);
+            gifOrigenRetardoMs = paso;
+            int ancho = Math.min(256, pelicula.width());
+            int alto = Math.max(1, Math.round(
+                    (float) pelicula.height() * ancho / pelicula.width()));
+            alto = Math.min(256, alto);
+            List<int[]> fotogramas = new ArrayList<>();
+            for (int t = 0; t < duracion && fotogramas.size() < 24; t += paso) {
+                Bitmap mapa = Bitmap.createBitmap(ancho, alto,
+                        Bitmap.Config.ARGB_8888);
+                Canvas lienzo = new Canvas(mapa);
+                lienzo.scale((float) ancho / pelicula.width(),
+                        (float) alto / pelicula.height());
+                pelicula.setTime(t);
+                pelicula.draw(lienzo, 0, 0);
+                int[] pixeles = new int[ancho * alto];
+                mapa.getPixels(pixeles, 0, ancho, 0, 0, ancho, alto);
+                fotogramas.add(pixeles);
+                mapa.recycle();
+            }
+            if (!fotogramas.isEmpty()) {
+                gifOrigenFotogramas = fotogramas;
+                gifOrigenAncho = ancho;
+                gifOrigenAlto = alto;
+            }
+        } catch (Exception ignorado) {
+            gifOrigenFotogramas = null;
+        }
+    }
+
+    // ---------- Copia exportable (1.4) ----------
+
+    private void exportarCopia() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("PanelLED-Carro copia v1\n");
+        for (int i = 1; i <= Mensajes.TOTAL; i++) {
+            sb.append(i).append('=')
+                    .append(Mensajes.leer(almacenMensajes, i)).append('\n');
+        }
+        sb.append("lista=").append(lista.aTexto()).append('\n');
+        sb.append("segundos=").append(lista.segundos()).append('\n');
+        Intent intento = new Intent(Intent.ACTION_SEND);
+        intento.setType("text/plain");
+        intento.putExtra(Intent.EXTRA_SUBJECT, "Copia PanelLED-Carro");
+        intento.putExtra(Intent.EXTRA_TEXT, sb.toString());
+        try {
+            startActivity(Intent.createChooser(intento, "Guardar copia"));
+        } catch (Exception e) {
+            avisar("No hay app para compartir en este teléfono");
+        }
+    }
+
+    private void importarCopia() {
+        EditText campo = new EditText(this);
+        campo.setHint("Pega aquí la copia exportada");
+        campo.setMinLines(6);
+        new AlertDialog.Builder(this)
+                .setTitle("Importar copia")
+                .setMessage("Sustituye tus mensajes y tu lista por los de "
+                        + "la copia pegada.")
+                .setView(campo)
+                .setPositiveButton("Importar", (d, w) -> {
+                    int importados = 0;
+                    for (String linea : campo.getText().toString()
+                            .split("\n")) {
+                        int igual = linea.indexOf('=');
+                        if (igual < 1) {
+                            continue;
+                        }
+                        String clave = linea.substring(0, igual).trim();
+                        String valor = linea.substring(igual + 1).trim();
+                        try {
+                            int numero = Integer.parseInt(clave);
+                            if (numero >= 1 && numero <= Mensajes.TOTAL
+                                    && !valor.isEmpty()) {
+                                Mensajes.guardar(almacenMensajes, numero,
+                                        valor);
+                                importados++;
+                            }
+                        } catch (NumberFormatException e) {
+                            if (clave.equals("lista")) {
+                                pararLista(null);
+                                lista = ListaMixta.desdeTexto(valor,
+                                        lista.segundos());
+                            } else if (clave.equals("segundos")) {
+                                try {
+                                    lista.setSegundos(
+                                            Integer.parseInt(valor));
+                                } catch (NumberFormatException ignorado) {
+                                    // Segundos corruptos: se quedan los de antes.
+                                }
+                            }
+                        } catch (IllegalArgumentException ignorado) {
+                            // Mensaje inválido en la copia: se salta.
+                        }
+                    }
+                    guardarPreferencias();
+                    refrescarMensajes();
+                    barraSegundosLista.setProgress(lista.segundos()
+                            - ListaReproduccion.SEGUNDOS_MIN);
+                    ponerEstado(importados > 0
+                            ? "Copia importada: " + importados
+                              + " mensajes y la lista restaurados."
+                            : "No se encontró ningún mensaje en ese texto. "
+                              + "Pega la copia completa exportada.");
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
     }
 
     // ---------- Ajustes nuevos (1.3) ----------

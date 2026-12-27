@@ -9,6 +9,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 
+import java.util.List;
+
 /**
  * Vista previa del panel: pinta la matriz de puntos tal como la recibirá
  * el panel (mismos glifos que se envían), con su tamaño y color.
@@ -41,6 +43,59 @@ final class VistaPreviaPanel extends View {
     private int xInicioTexto = 0;
     private boolean pausada = false;
     private int[] pixelesImagen = null; // modo imagen/dibujo: 0xRRGGBB por punto
+    private List<int[]> fotogramasAnimacion = null; // modo GIF+texto
+    private int[] retardosAnimacionCs = null;
+    private int indiceFotograma = 0;
+
+    private final Runnable pasoAnimacion = new Runnable() {
+        @Override
+        public void run() {
+            if (fotogramasAnimacion == null || fotogramasAnimacion.isEmpty()
+                    || pausada || getVisibility() != VISIBLE
+                    || !isAttachedToWindow()) {
+                return;
+            }
+            indiceFotograma = (indiceFotograma + 1) % fotogramasAnimacion.size();
+            pixelesImagen = fotogramasAnimacion.get(indiceFotograma);
+            invalidate();
+            programarAnimacion();
+        }
+    };
+
+    private void programarAnimacion() {
+        temporizador.removeCallbacks(pasoAnimacion);
+        if (fotogramasAnimacion != null && fotogramasAnimacion.size() > 1
+                && !pausada && getVisibility() == VISIBLE
+                && isAttachedToWindow()) {
+            int cs = retardosAnimacionCs != null
+                    && indiceFotograma < retardosAnimacionCs.length
+                    ? retardosAnimacionCs[indiceFotograma] : 10;
+            temporizador.postDelayed(pasoAnimacion, Math.max(30, cs * 10L));
+        }
+    }
+
+    /** Muestra una animación (GIF+texto) fotograma a fotograma, en bucle. */
+    void mostrarAnimacion(List<int[]> fotogramas, int[] retardosCs,
+                          int anchoPanel, int altoPanel) {
+        boolean cambiaTamano = anchoPanel != this.anchoPanel
+                || altoPanel != this.altoPanel;
+        this.anchoPanel = anchoPanel;
+        this.altoPanel = altoPanel;
+        this.fotogramasAnimacion = fotogramas;
+        this.retardosAnimacionCs = retardosCs;
+        this.indiceFotograma = 0;
+        this.pausada = false;
+        this.pixelesImagen = (fotogramas != null && !fotogramas.isEmpty())
+                ? fotogramas.get(0) : null;
+        temporizador.removeCallbacks(paso);
+        if (cambiaTamano) {
+            requestLayout();
+        }
+        setContentDescription("Vista previa animada del panel "
+                + altoPanel + " por " + anchoPanel);
+        programarAnimacion();
+        invalidate();
+    }
 
     private final Runnable paso = new Runnable() {
         @Override
@@ -73,6 +128,7 @@ final class VistaPreviaPanel extends View {
         setOnClickListener(v -> {
             pausada = !pausada;
             programar();
+            programarAnimacion();
         });
     }
 
@@ -83,6 +139,8 @@ final class VistaPreviaPanel extends View {
      */
     void mostrar(String texto, int colorRgb, int efecto, int velocidad,
                  int anchoPanel, int altoPanel, int altoGlifo) {
+        fotogramasAnimacion = null;
+        temporizador.removeCallbacks(pasoAnimacion);
         pixelesImagen = null;
         boolean cambiaTamano = anchoPanel != this.anchoPanel
                 || altoPanel != this.altoPanel;
@@ -117,6 +175,8 @@ final class VistaPreviaPanel extends View {
 
     /** Muestra una imagen/dibujo ya convertido a puntos del panel. */
     void mostrarPixeles(int[] pixeles, int anchoPanel, int altoPanel) {
+        fotogramasAnimacion = null;
+        temporizador.removeCallbacks(pasoAnimacion);
         boolean cambiaTamano = anchoPanel != this.anchoPanel
                 || altoPanel != this.altoPanel;
         this.anchoPanel = anchoPanel;
@@ -177,11 +237,13 @@ final class VistaPreviaPanel extends View {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         programar();
+        programarAnimacion();
     }
 
     @Override
     protected void onDetachedFromWindow() {
         temporizador.removeCallbacks(paso);
+        temporizador.removeCallbacks(pasoAnimacion);
         super.onDetachedFromWindow();
     }
 
@@ -189,6 +251,7 @@ final class VistaPreviaPanel extends View {
     protected void onVisibilityChanged(View cambiada, int visibilidad) {
         super.onVisibilityChanged(cambiada, visibilidad);
         programar();
+        programarAnimacion();
     }
 
     @Override

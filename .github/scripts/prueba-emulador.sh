@@ -128,8 +128,16 @@ comprobar_viva "pestaña Guardados"
 
 tocar capturas/03-pestana-guardados.xml desc "Pestaña Crear" "Crear"
 capturar 04-pestana-crear
-verificar capturas/04-pestana-crear.xml "Imagen o GIF"
-verificar capturas/04-pestana-crear.xml "Elegir imagen o GIF"
+verificar capturas/04-pestana-crear.xml "GIF + texto"
+verificar capturas/04-pestana-crear.xml "Plantillas listas"
+adb shell input swipe 540 1800 540 700 300
+sleep 1
+capturar 04b-crear-gif-texto
+verificar capturas/04b-crear-gif-texto.xml "Enviar GIF + texto al panel"
+adb shell input swipe 540 1800 540 700 300
+sleep 1
+capturar 04c-crear-imagen
+verificar capturas/04c-crear-imagen.xml "Imagen o GIF"
 adb shell input swipe 540 1800 540 700 300
 sleep 1
 capturar 05-crear-dibujo

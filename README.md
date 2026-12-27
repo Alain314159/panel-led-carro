@@ -4,7 +4,7 @@ App Android ligera y de código abierto para programar un panel LED flexible
 tipo iPixel Color (los que se anuncian por Bluetooth como `LED_BLE_…` y
 traen control remoto con botones 1-9), sin la app oficial de ~149 MB.
 
-- APK de unos 105 KB. Sin internet, sin cuentas, sin rastreo.
+- APK de unos 150 KB. Sin internet, sin cuentas, sin rastreo.
 - Diseño oscuro tipo tablero de carro (1.3): tarjetas, pestañas
   Mensaje / Guardados / Crear / Ajustes, iconos Lucide y vista previa
   LED protagonista con píxeles brillantes.
@@ -29,14 +29,29 @@ traen control remoto con botones 1-9), sin la app oficial de ~149 MB.
   Día/Noche/Apagar.
 - Conexión con reintentos automáticos (hasta 5) si el Bluetooth corta con
   el error 133, tan típico en MIUI; reconecta sola al último panel.
-- **Lista en bucle** (1.3): marca mensajes guardados y se muestran uno
-  tras otro en el orden marcado, con tiempo por mensaje, pausa y parada;
-  se detiene limpia si se cae la conexión.
-- **Imagen y GIF** (1.3): elige una foto y se recorta/reduce al tamaño del
-  panel con vista previa en píxeles antes de enviar. Un GIF animado se
-  envía tal cual si ya tiene el tamaño del panel (el panel lo anima); si
-  no, va su primer fotograma como imagen. Sin permiso amplio de archivos:
+- **GIF + texto** (1.4): como los contenidos de fábrica del panel, una
+  animación a un lado y tu texto al otro moviéndose (arriba→abajo,
+  abajo→arriba, marquesina, rebote, parpadeo, fijo). Biblioteca propia de
+  20 animaciones para carro (taxi, flechas, corazón, alerta…) y 20
+  plantillas listas (TAXI LIBRE, DISPONIBLE, PRECAUCIÓN…), o tu propio
+  GIF/imagen como animación. Lado, ancho de la zona, color y velocidad
+  editables, con vista previa animada tal como saldrá. El protocolo
+  abierto no tiene un formato multi-área verificable, así que la app
+  compone un GIF del tamaño exacto del panel con codificador propio y lo
+  envía con el marco GIF de siempre; si pasa de 256 KB se reduce solo
+  (colores/fotogramas) y lo avisa.
+- **Lista en bucle mezclada** (1.4): rota mensajes guardados, GIF +
+  texto, animaciones, imágenes y dibujos, uno tras otro con tiempo por
+  elemento, pausa y parada; se detiene limpia si se cae la conexión.
+  Mensajes, animaciones y GIF + texto de biblioteca quedan guardados;
+  imagen y dibujo tuyos viven solo en la sesión.
+- **Imagen y GIF** (1.3, mejorado en 1.4): elige una foto y se
+  recorta/reduce al tamaño del panel con vista previa en píxeles antes
+  de enviar. Un GIF de cualquier tamaño se redimensiona fotograma a
+  fotograma al panel y sigue animado. Sin permiso amplio de archivos:
   selector del sistema.
+- **Copia exportable** (1.4): exporta e importa tus 9 mensajes y tu
+  lista como texto, sin nube ni cuenta.
 - **Dibujar** (1.3): rejilla táctil del tamaño del panel con lápiz de
   colores, borrador, rellenar, deshacer y limpiar; el dibujo se guarda
   solo en la app y se envía (o se guarda en ranura con confirmación).
@@ -46,7 +61,7 @@ traen control remoto con botones 1-9), sin la app oficial de ~149 MB.
 
 ## Cómo probarla en 1 minuto
 
-1. Instala `PanelLED-Carro-1.3.apk` (Android pedirá permitir instalar apps
+1. Instala `PanelLED-Carro-1.4.apk` (Android pedirá permitir instalar apps
    de esta fuente la primera vez).
 2. Enciende el panel con USB de **5V/2A** (cargador de teléfono o del carro;
    no el puerto USB de música del carro).
@@ -101,8 +116,8 @@ En cada push y pull request corren dos workflows:
   compilación del APK.
 - **Emulador Android** (`.github/workflows/emulador.yml`): instala la app
   en un emulador API 34, la abre, concede los permisos Bluetooth, recorre
-  las 4 pestañas con captura por pestaña, toca «Buscar panel» y la rejilla
-  de dibujo, y falla si la app se cae en cualquier paso. Las capturas
+  las 4 pestañas con captura por pestaña, toca «Buscar panel», verifica el
+  editor GIF + texto y la rejilla de dibujo, y falla si la app se cae. Las capturas
   quedan como artefacto de la corrida.
 
 El emulador y el CI **no prueban el panel real ni el Bluetooth de MIUI**:
@@ -122,7 +137,7 @@ Sin Gradle ni dependencias descargadas: solo `javac`, `d8`, `aapt2`,
 
 ```bash
 export ANDROID_HOME=/ruta/al/sdk-de-android
-./compilar.sh   # deja build/PanelLED-Carro-1.3.apk
+./compilar.sh   # deja build/PanelLED-Carro-1.4.apk
 ./probar.sh     # tests JVM (descarga JUnit si no está a mano)
 ```
 
